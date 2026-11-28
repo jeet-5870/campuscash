@@ -103,6 +103,37 @@ legend { margin-bottom: 8px; padding: 0; }
 .segmented button:hover { color: var(--navy); background: #f4f6fa; }
 .segmented button[aria-pressed='true'] { background: var(--navy); color: #fff; }
 
+/* Error pages: the code sits on a tear-off stub, tinted by severity. */
+.error-page {
+  --tone: var(--navy); --tint: #e8edf5;
+  display: grid; grid-template-rows: auto 1fr; min-height: 100vh; min-height: 100dvh;
+}
+.error-403 { --tone: var(--amber-text); --tint: var(--amber-tint); }
+.error-500 { --tone: var(--red); --tint: #fef2f2; }
+.error-page > header { padding: 14px 16px; background: var(--navy); }
+.error-page > header .brand { color: #fff; }
+.error-page > header b { color: var(--emerald); }
+.error-page > main {
+  place-self: center; width: calc(100% - 32px); max-width: 440px; margin-block: 24px; overflow: hidden;
+  text-align: center; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+}
+.error-code {
+  position: relative; display: flex; justify-content: center; align-items: center; gap: 12px; padding: 28px 16px;
+  background: var(--tint); border-bottom: 2px dashed var(--control-line); color: var(--tone);
+  font-size: 3.5rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.error-code::before, .error-code::after {
+  content: ''; position: absolute; bottom: -11px; width: 20px; height: 20px;
+  border: 1px solid var(--line); border-radius: 50%; background: var(--bg);
+}
+.error-code::before { left: -11px; }
+.error-code::after { right: -11px; }
+.error-body { display: grid; justify-items: center; gap: 12px; padding: 24px 20px; }
+.error-body .actions { justify-content: center; margin-top: 8px; }
+@media (max-width: 599px) {
+  .error-body .actions { display: grid; justify-self: stretch; justify-content: stretch; }
+}
+
 @media (max-width: 599px) {
   .segmented { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); width: 100%; }
 }

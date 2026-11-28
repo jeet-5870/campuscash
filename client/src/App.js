@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import Layout from './components/Layout';
 import { Button, ErrorState, Loading } from './components/ui';
 import { useAuth } from './context/AuthContext';
+import ErrorPage from './pages/ErrorPage';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Discover from './pages/student/Discover';
@@ -24,6 +25,7 @@ const PAGES = {
   college: [['', <Posts />], ['new', <PostForm />], ['posts/:id/edit', <PostForm />], ['leads', <Leads />]],
   brand: [['', <Campaigns />], ['new', <CampaignForm />], ['applicants', <Applicants />]],
 };
+const ROLES = Object.keys(PAGES);
 
 export default function App() {
   const { status, user, error, retry, logout } = useAuth();
@@ -41,10 +43,14 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        {['/', ...ROLES.map((role) => `/${role}/*`)].map((path) => (
+          <Route key={path} path={path} element={<Navigate to="/login" replace />} />
+        ))}
+        <Route path="*" element={<ErrorPage code={404} home="/login" />} />
       </Routes>
     );
   }
+  const home = `/${user.role}`;
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -52,7 +58,18 @@ export default function App() {
           <Route key={path} path={`/${user.role}/${path}`} element={element} />
         ))}
       </Route>
-      <Route path="*" element={<Navigate to={`/${user.role}`} replace />} />
+      {/* Logging in leaves the URL on /login or /register, so these must lead to the dashboard. */}
+      {['/', '/login', '/register'].map((path) => (
+        <Route key={path} path={path} element={<Navigate to={home} replace />} />
+      ))}
+      {ROLES.filter((role) => role !== user.role).map((role) => (
+        <Route
+          key={role}
+          path={`/${role}/*`}
+          element={<ErrorPage code={403} home={home} area={role} role={user.role} />}
+        />
+      ))}
+      <Route path="*" element={<ErrorPage code={404} home={home} />} />
     </Routes>
   );
 }
