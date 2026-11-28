@@ -49,7 +49,12 @@ async function start() {
   });
 }
 
-start().catch((err) => {
-  console.error(err.message);
-  process.exit(1);
-});
+// Importing the app (as the tests do) must not open a port or the real database.
+if (require.main === module) {
+  start().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}
+
+module.exports = app;
