@@ -39,7 +39,6 @@ CampusCash is a responsive web app that connects students, colleges and brands i
 | Backend | Node.js, Express 5, JSON Web Tokens, `bcryptjs`, CORS |
 | Database | SQLite (`sqlite3`) with parameterized raw SQL: `schema.sql`, `seed.sql`, loaded by `seed.js` |
 
-JavaScript only. No Vite, Prisma or other ORM.
 
 ## Folder structure
 
@@ -212,7 +211,7 @@ Create a **Web Service**:
 | Variable | Required | Value |
 |---|---|---|
 | `JWT_SECRET` | Yes | A new random string of at least 32 characters |
-| `CLIENT_ORIGIN` | Yes | The Vercel URL, e.g. `https://your-app.vercel.app`. No trailing slash; separate several origins with commas and no spaces |
+| `CLIENT_ORIGIN` | Yes | The Render URL, e.g. `https://your-app.onrender.com`. No trailing slash; separate several origins with commas and no spaces |
 | `DB_PATH` | With a persistent disk | A file on the disk, e.g. `/var/data/campuscash.db` |
 | `NODE_VERSION` | Recommended | `22` |
 | `JWT_EXPIRES_IN` | No | Token lifetime, default `7d` |
@@ -226,27 +225,23 @@ Leave `PORT` unset: Render supplies it. Render sets `NODE_ENV=production` at run
 - **Throwaway demo only:** to load demo data on every start, use the Start Command `NODE_ENV=development npm run db:init && npm start`. This erases the database and exposes accounts with a public password. Never use it with real data.
 - Resetting the database reuses user IDs. Change `JWT_SECRET` after a reset so old tokens cannot open new accounts.
 
-### Web app on Vercel
+
+### Web app on Render (Static Site)
 
 | Setting | Value |
 |---|---|
 | Root Directory | `client` |
-| Framework Preset | Create React App |
-| Build Command | `npm run build` |
-| Output Directory | `build` |
+| Build Command | `npm install && npm run build` |
+| Publish Directory | `build` |
 
 | Variable | Required | Value |
 |---|---|---|
-| `REACT_APP_API_URL` | Yes | The Render URL ending in `/api`, e.g. `https://your-api.onrender.com/api` |
+| `REACT_APP_API_URL` | Yes | The Render API URL ending in `/api`, e.g. `https://campuscash-api.onrender.com/api` |
 | `CI` | Only if lint warnings fail the build | `false` |
 
-- `REACT_APP_API_URL` is compiled into the public bundle. Redeploy after changing it, and never put secrets in `REACT_APP_` variables.
-- Add `client/vercel.json` so that refreshing a page such as `/student/wallet` does not return 404:
-
-```json
-{
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
-}
-```
-
-- Vercel preview deployments have different URLs. Add each one to `CLIENT_ORIGIN` before testing it against the API.
+- `REACT_APP_API_URL` is compiled into the public bundle. Run **Manual Deploy -> Clear build cache & deploy** after changing it, and never put secrets in `REACT_APP_` variables.
+- To prevent `404` errors when refreshing nested routes such as `/student/wallet`, add a rule under **Redirects/Rewrites** in your Render Static Site settings:
+  - **Source:** `/*`
+  - **Destination:** `/index.html`
+  - **Action:** `Rewrite`
+- Add your live Render Static Site URL (e.g. `https://campuscash-web.onrender.com`) and any Render Pull Request preview URLs to `CLIENT_ORIGIN` on the API service before testing against the API.
