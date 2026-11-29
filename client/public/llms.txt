@@ -1,0 +1,46 @@
+# CampusCash
+
+> CampusCash ("Your Admission. Your Benefit. Get Benefits • Earn • Grow") is a web platform connecting students, colleges and brands, starting in Uttar Pradesh, India, including Kanpur, Lucknow and Agra. Students apply to college admissions that list any student benefit in rupees (₹), and to paid creator campaigns.
+
+An account is required to browse admission posts and campaigns. The app works in mobile and desktop browsers.
+
+## User roles
+
+### Students
+- Search open admission posts by city, course type, yearly fee and college verification, and apply to them.
+- Apply to brand campaigns, submit content links when selected, and track applications.
+- See approved campaign payouts in a wallet.
+
+### Colleges
+- Publish admission posts with course, eligibility, yearly fee, seats, last date, benefit amount and benefit terms.
+- Review student leads and mark them Contacted, Admitted or Rejected.
+- An applicant's name, email, phone number (if provided), city and education level are visible to the college they apply to.
+
+### Brands and companies
+- Publish paid campaigns with a brief, deliverables, per-creator payout, creator slots, deadline and optional minimum follower count and city.
+- Select student creators, request changes, and approve submitted content.
+
+## Course types
+Pharmacy, Nursing/Paramedical, BBA, BCA, Polytechnic, Diploma and UG.
+
+## Admission benefits
+- Each admission post states its benefit amount in ₹ and the terms. The amount can be ₹0.
+- The college offers the benefit under its listed terms. Admission benefits are not credited to the CampusCash wallet.
+- A benefit does not guarantee admission and is not a government scholarship unless the terms say so.
+- The amount and terms shown at the time of application are saved with the application.
+- Only colleges marked as verified carry a "Verified college" badge. Unverified colleges can also publish posts.
+
+## Creator campaigns and disclosure
+- Content types: Instagram Reel, YouTube Short, Story and UGC Video.
+- Flow: the student applies, the brand selects, the student submits a public https link, and the brand approves or requests changes.
+- Every campaign is a paid collaboration and specifies #Ad or #PaidPartnership. The student must confirm the content shows the tag before submitting.
+- Creators and brands remain responsible for meeting the [ASCI influencer advertising guidelines](https://www.ascionline.in/social/wp-content/uploads/2025/04/ASCI-Influencer-Guidelines.pdf), including label wording, placement and duration. CampusCash does not certify content as ASCI compliant.
+
+## Wallet and payments
+- Approval records the campaign payout as a ₹ credit in the student's wallet, once per approved submission.
+- The wallet is a record of earnings. Bank and UPI withdrawals are not available yet.
+
+## Links
+- [Home](https://campuscash-web.onrender.com/)
+- [Log in](https://campuscash-web.onrender.com/login)
+- [Create an account](https://campuscash-web.onrender.com/register)

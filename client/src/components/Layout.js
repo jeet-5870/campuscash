@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Building2, CirclePlus, Clapperboard, ClipboardList, Compass, LogOut, Megaphone, Users, Wallet } from 'lucide-react';
+import { Building2, CirclePlus, Clapperboard, ClipboardList, Compass, LogOut, Megaphone, Moon, Sun, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 
 const NAV = {
   student: [
@@ -24,6 +25,16 @@ const NAV = {
 
 const Brand = () => <span className="brand">Campus<b>Cash</b></span>;
 
+function ThemeToggle() {
+  const { theme, toggleTheme } = useTheme();
+  const [Icon, label] = theme === 'dark' ? [Sun, 'Switch to light mode'] : [Moon, 'Switch to dark mode'];
+  return (
+    <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={label} title={label}>
+      <Icon size={20} aria-hidden="true" />
+    </button>
+  );
+}
+
 export default function Layout() {
   const { user, profile, logout } = useAuth();
   const { pathname } = useLocation();
@@ -37,8 +48,9 @@ export default function Layout() {
       <header className="topbar">
         <Brand />
         <p className="who"><strong>{name}</strong><span className="muted"> {user.role} account</span></p>
+        <ThemeToggle />
         <button type="button" className="btn btn-secondary" onClick={logout}>
-          <LogOut size={18} aria-hidden="true" />Log out
+          <LogOut size={18} aria-hidden="true" /><span>Log out</span>
         </button>
       </header>
       <div className="sidebar">
@@ -63,6 +75,7 @@ export function AuthLayout({ title, children }) {
     <div className="auth">
       <div className="auth-intro">
         <Brand />
+        <ThemeToggle />
         <p className="tagline">Your Admission.<br />Your Benefit.</p>
         <p>Get Benefits • Earn • Grow</p>
       </div>

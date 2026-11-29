@@ -4,12 +4,98 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0F2A5F" />
-    <meta name="description" content="Verified college admissions, transparent student benefits and paid creator campaigns." />
+    <meta name="description" content="College admissions with listed student benefits (₹) and paid UGC creator campaigns for students, colleges and brands in Kanpur and Uttar Pradesh, India." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CampusCash" />
+    <meta property="og:locale" content="en_IN" />
+    <meta property="og:url" content="https://campuscash-web.onrender.com/" />
+    <meta property="og:title" content="CampusCash: Your Admission. Your Benefit." />
+    <meta property="og:description" content="College admissions with listed ₹ benefits and paid creator campaigns in Kanpur and across Uttar Pradesh." />
+    <meta property="og:image" content="https://campuscash-web.onrender.com/icon-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="CampusCash app icon" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="CampusCash: Your Admission. Your Benefit." />
+    <meta name="twitter:description" content="College admissions with listed ₹ benefits and paid creator campaigns in Kanpur and across Uttar Pradesh." />
+    <meta name="twitter:image" content="https://campuscash-web.onrender.com/icon-512.png" />
     <link rel="icon" href="data:," />
+    <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
+    <link rel="apple-touch-icon" href="%PUBLIC_URL%/icon-192.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mukta:wght@400;600;700&display=swap" />
-    <title>CampusCash</title>
+    <title>College Admissions &amp; Creator Campaigns in UP | CampusCash</title>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://campuscash-web.onrender.com/#organization",
+            "name": "CampusCash",
+            "url": "https://campuscash-web.onrender.com/",
+            "logo": "https://campuscash-web.onrender.com/icon-512.png",
+            "slogan": "Your Admission. Your Benefit.",
+            "description": "A platform connecting students, colleges and brands in Uttar Pradesh for college admissions with listed student benefits and paid creator campaigns.",
+            "areaServed": [
+              { "@type": "City", "name": "Kanpur" },
+              { "@type": "City", "name": "Lucknow" },
+              { "@type": "City", "name": "Agra" },
+              { "@type": "State", "name": "Uttar Pradesh" }
+            ]
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://campuscash-web.onrender.com/#faq",
+            "inLanguage": "en-IN",
+            "about": { "@id": "https://campuscash-web.onrender.com/#organization" },
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "What is CampusCash?",
+                "acceptedAnswer": { "@type": "Answer", "text": "CampusCash is a web platform for students, colleges and brands, starting in Uttar Pradesh, India. Students apply to college admissions that list their fees and any student benefit, and to paid creator campaigns from brands." }
+              },
+              {
+                "@type": "Question",
+                "name": "Does a CampusCash admission benefit guarantee admission?",
+                "acceptedAnswer": { "@type": "Answer", "text": "No. Benefits are offered by the college under the listed terms. They do not guarantee admission and are not a government scholarship unless the terms say so." }
+              },
+              {
+                "@type": "Question",
+                "name": "Which courses can colleges list on CampusCash?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Pharmacy, Nursing/Paramedical, BBA, BCA, Polytechnic, Diploma and other undergraduate (UG) admissions." }
+              },
+              {
+                "@type": "Question",
+                "name": "Are all colleges on CampusCash verified?",
+                "acceptedAnswer": { "@type": "Answer", "text": "No. Only colleges marked as verified show a Verified college badge. Confirm recognition, fees and benefit terms with the college before paying." }
+              },
+              {
+                "@type": "Question",
+                "name": "How do students earn from brand campaigns?",
+                "acceptedAnswer": { "@type": "Answer", "text": "A student applies to a campaign and, if the brand selects them, submits a link to their content. When the brand approves it, the listed rupee payout is recorded in the student's CampusCash wallet. Bank and UPI withdrawals are not available yet." }
+              },
+              {
+                "@type": "Question",
+                "name": "Do creator campaigns need a paid collaboration disclosure?",
+                "acceptedAnswer": { "@type": "Answer", "text": "Yes. Each campaign requires #Ad or #PaidPartnership, and students confirm that their content shows the tag before submitting. Creators and brands remain responsible for following ASCI influencer guidelines." }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+    <script>
+      (function () {
+        var theme;
+        try { theme = localStorage.getItem('campuscash_theme'); } catch (e) {}
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+      })();
+    </script>
   </head>
   <body>
     <noscript>CampusCash needs JavaScript to run.</noscript>

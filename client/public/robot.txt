@@ -1,0 +1,13 @@
+User-agent: *
+Allow: /
+Allow: /login
+Allow: /register
+Allow: /llms.txt
+Disallow: /student$
+Disallow: /student/
+Disallow: /college$
+Disallow: /college/
+Disallow: /brand$
+Disallow: /brand/
+
+Sitemap: https://campuscash-web.onrender.com/sitemap.xml
