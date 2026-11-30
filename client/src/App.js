@@ -3,6 +3,7 @@ import Layout from './components/Layout';
 import { Button, ErrorState, Loading } from './components/ui';
 import { useAuth } from './context/AuthContext';
 import ErrorPage from './pages/ErrorPage';
+import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Discover from './pages/student/Discover';
@@ -41,10 +42,11 @@ export default function App() {
   if (!user) {
     return (
       <Routes>
+        <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
-        {['/', ...ROLES.map((role) => `/${role}/*`)].map((path) => (
-          <Route key={path} path={path} element={<Navigate to="/login" replace />} />
+        {ROLES.map((role) => (
+          <Route key={role} path={`/${role}/*`} element={<Navigate to="/login" replace />} />
         ))}
         <Route path="*" element={<ErrorPage code={404} home="/login" />} />
       </Routes>

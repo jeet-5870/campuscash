@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { AuthLayout } from '../components/Layout';
 import { Button, CityList, Field, FormError } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
@@ -50,8 +50,10 @@ const INITIAL = Object.fromEntries([
 
 export default function Register() {
   const { register } = useAuth();
+  const [params] = useSearchParams();
+  const preset = params.get('role');
   const form = useForm(
-    INITIAL,
+    ROLES.some(([value]) => value === preset) ? { ...INITIAL, role: preset } : INITIAL,
     ({ role }) => ({ ...ACCOUNT_RULES, ...profileRules(role) }),
     (values) => {
       const keys = ['role', ...Object.keys(ACCOUNT_RULES), ...Object.keys(profileRules(values.role))];

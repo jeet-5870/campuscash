@@ -190,6 +190,7 @@ legend { margin-bottom: 8px; padding: 0; }
 }
 .brand { font-size: 1.375rem; font-weight: 700; color: var(--heading); white-space: nowrap; }
 .brand b { color: var(--emerald-text); }
+a.brand { text-decoration: none; }
 .who { display: none; }
 .who span::first-letter { text-transform: uppercase; }
 .topbar .btn { flex: none; white-space: nowrap; }
@@ -336,7 +337,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .auth-intro { position: relative; padding: 20px 16px; background: var(--hero); color: var(--on-navy); }
 .auth-intro .icon-btn { position: absolute; top: 10px; right: 8px; color: #fff; }
 .auth-intro .icon-btn:hover { background: rgb(255 255 255 / .14); }
-.auth-intro .icon-btn:focus-visible { outline-color: #fff; }
+.auth-intro :focus-visible { outline-color: #fff; }
 .auth-intro .brand { color: #fff; }
 .auth-intro .brand b { color: var(--emerald); }
 .tagline { margin: 12px 0 4px; font-size: 1.75rem; font-weight: 700; line-height: 1.15; color: #fff; }
@@ -379,6 +380,64 @@ body:has(dialog[open]) { overflow: hidden; }
 .error-body .actions { justify-content: center; margin-top: 8px; }
 @media (max-width: 599px) {
   .error-body .actions { display: grid; justify-self: stretch; justify-content: stretch; }
+}
+
+/* Landing: mobile first. Side padding centres a 1088px column without wrapper elements. */
+.landing-header, .hero, .band, .landing-footer { padding-inline: max(16px, calc(50% - 544px)); }
+.landing-header {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 10px;
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.landing-header .brand { margin-right: auto; }
+.landing-header nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.hero { display: grid; gap: 32px; padding-block: 40px 48px; background: var(--hero); color: var(--on-navy); }
+.hero-copy { display: grid; gap: 20px; align-content: center; }
+.hero h1 { font-size: clamp(2.25rem, 11vw, 4.5rem); line-height: 1.05; color: #fff; }
+.hero-copy p { max-width: 36ch; font-size: 1.125rem; }
+.hero .btn-primary { background: #fff; color: #0f2a5f; }
+.hero .btn-primary:hover { background: #e5efff; color: #0f2a5f; }
+.hero .btn-secondary { background: transparent; border-color: var(--on-navy); color: #fff; }
+.hero .btn-secondary:hover { background: rgb(255 255 255 / .14); border-color: #fff; color: #fff; }
+.hero a:focus-visible { outline-color: #fff; }
+.ticket { align-self: center; overflow: hidden; background: var(--surface); color: var(--text); border-radius: 10px; }
+.ticket h2, .ticket > p { padding: 16px 20px; }
+.ticket ul {
+  position: relative; display: grid; gap: 12px; padding: 20px; list-style: none;
+  background: var(--emerald-tint); border-block: 2px dashed var(--stub-line); font-weight: 600;
+}
+.ticket ul::before, .ticket ul::after {
+  content: ''; position: absolute; top: -11px; width: 20px; height: 20px; border-radius: 50%; background: var(--hero);
+}
+.ticket ul::before { left: -10px; }
+.ticket ul::after { right: -10px; }
+.ticket li { display: flex; gap: 10px; }
+.ticket svg { flex: none; margin-top: 2px; color: var(--emerald-text); }
+.band { display: grid; gap: 20px; padding-block: 40px; }
+.pillars {
+  gap: 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.pillars > div { display: grid; gap: 8px; align-content: start; }
+.pillars svg { color: var(--emerald-text); }
+.role h3 { display: flex; align-items: center; gap: 10px; font-size: 1.2rem; }
+.role ul { display: grid; gap: 8px; padding-left: 1.25rem; }
+.preview { border-top: 1px solid var(--line); }
+.preview .state { min-height: 240px; align-content: center; }
+.landing-footer {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; padding-block: 20px;
+  background: var(--surface); border-top: 1px solid var(--line);
+}
+.landing-footer nav { display: flex; gap: 24px; }
+.landing-footer a { display: inline-flex; align-items: center; min-height: 44px; }
+@media (max-width: 479px) {
+  .hero .actions { display: grid; }
+}
+@media (min-width: 480px) {
+  .landing-header nav { display: flex; width: auto; }
+}
+@media (min-width: 900px) {
+  .hero { grid-template-columns: 3fr 2fr; gap: 64px; padding-block: 72px; }
+  .band { padding-block: 56px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

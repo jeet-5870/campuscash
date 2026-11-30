@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Building2, CirclePlus, Clapperboard, ClipboardList, Compass, LogOut, Megaphone, Moon, Sun, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -25,7 +25,11 @@ const NAV = {
 
 const Brand = () => <span className="brand">Campus<b>Cash</b></span>;
 
-function ThemeToggle() {
+export const HomeBrand = () => (
+  <Link className="brand" to="/" aria-label="CampusCash home">Campus<b>Cash</b></Link>
+);
+
+export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme();
   const [Icon, label] = theme === 'dark' ? [Sun, 'Switch to light mode'] : [Moon, 'Switch to dark mode'];
   return (
@@ -70,11 +74,14 @@ export default function Layout() {
 }
 
 export function AuthLayout({ title, children }) {
-  useEffect(() => { document.title = `${title} | CampusCash`; }, [title]);
+  useEffect(() => {
+    document.title = `${title} | CampusCash`;
+    window.scrollTo(0, 0); // Arriving from far down the landing page would otherwise keep that position.
+  }, [title]);
   return (
     <div className="auth">
       <div className="auth-intro">
-        <Brand />
+        <HomeBrand />
         <ThemeToggle />
         <p className="tagline">Your Admission.<br />Your Benefit.</p>
         <p>Get Benefits • Earn • Grow</p>
