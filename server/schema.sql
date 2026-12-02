@@ -117,6 +117,17 @@ CREATE TABLE IF NOT EXISTS wallet_transactions (
   created_at              TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS notifications (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type       TEXT NOT NULL CHECK (type IN ('admission', 'campaign', 'wallet', 'opportunity')),
+  title      TEXT NOT NULL,
+  message    TEXT NOT NULL,
+  link       TEXT,
+  is_read    INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0, 1)),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE INDEX IF NOT EXISTS idx_posts_college ON admission_posts(college_id);
 CREATE INDEX IF NOT EXISTS idx_posts_open ON admission_posts(status, last_date);
 CREATE INDEX IF NOT EXISTS idx_admission_apps_student ON admission_applications(student_id);
@@ -124,3 +135,4 @@ CREATE INDEX IF NOT EXISTS idx_campaigns_brand ON campaigns(brand_id);
 CREATE INDEX IF NOT EXISTS idx_campaigns_open ON campaigns(status, deadline);
 CREATE INDEX IF NOT EXISTS idx_campaign_apps_student ON campaign_applications(student_id);
 CREATE INDEX IF NOT EXISTS idx_wallet_student ON wallet_transactions(student_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id DESC);

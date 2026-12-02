@@ -1,9 +1,12 @@
-import { useEffect } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Building2, CirclePlus, Clapperboard, ClipboardList, Compass, LayoutDashboard, LogOut, Megaphone, Moon, Server, Sun, Users, Wallet } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Bell, Building2, CheckCheck, CirclePlus, Clapperboard, ClipboardList, Compass, LayoutDashboard, LogOut, Megaphone, Moon, Server, Sun, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { api } from '../services/api';
+import { formatDate } from '../utils';
 import Footer from './Footer';
+import { EmptyState, ErrorState, Loading } from './ui';
 
 const NAV = {
   student: [
@@ -30,10 +33,10 @@ const NAV = {
   ],
 };
 
-const Brand = () => <span className="brand">Campus<b>Cash</b></span>;
+const Brand = () => <span className="brand"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></span>;
 
 export const HomeBrand = () => (
-  <Link className="brand" to="/" aria-label="CampusCash home">Campus<b>Cash</b></Link>
+  <Link className="brand" to="/" aria-label="CampusCash home"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></Link>
 );
 
 export function ThemeToggle() {
@@ -43,6 +46,150 @@ export function ThemeToggle() {
     <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={label} title={label}>
       <Icon size={20} aria-hidden="true" />
     </button>
+  );
+}
+
+const POLL_MS = 60_000;
+const NOTICE_ICONS = { admission: Building2, campaign: Megaphone, wallet: Wallet, opportunity: Compass };
+
+function timeAgo(value) {
+  const then = new Date(`${value.replace(' ', 'T')}Z`).getTime();
+  if (Number.isNaN(then)) return '';
+  const minutes = Math.max(0, Math.floor((Date.now() - then) / 60_000));
+  if (minutes < 1) return 'Just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} h ago`;
+  return minutes < 10_080 ? `${Math.floor(minutes / 1440)} d ago` : formatDate(value);
+}
+
+function NotificationBell() {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [feed, setFeed] = useState({ items: null, unread: 0, error: null });
+  const root = useRef(null);
+  const trigger = useRef(null);
+
+  const load = useCallback(async (signal) => {
+    try {
+      const data = await api.get('/notifications', { signal });
+      setFeed({ items: data.notifications, unread: data.unread_count, error: null });
+    } catch (error) {
+      if (!signal?.aborted) setFeed((previous) => ({ ...previous, error }));
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const refresh = () => { if (!document.hidden) load(controller.signal); };
+    refresh();
+    const timer = setInterval(refresh, POLL_MS);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (event) => { if (!root.current?.contains(event.target)) setOpen(false); };
+    // focusin closes the panel when keyboard focus tabs past it; Safari never focuses clicked buttons, so blur is unreliable.
+    document.addEventListener('pointerdown', away);
+    document.addEventListener('focusin', away);
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      document.removeEventListener('focusin', away);
+    };
+  }, [open]);
+
+  const markRead = (body, apply) => {
+    setFeed((previous) => ({ ...previous, ...apply(previous) }));
+    api.patch('/notifications/read', body).catch(() => load()); // Reload to undo the optimistic change.
+  };
+
+  const choose = (notice) => {
+    setOpen(false);
+    if (!notice.is_read) {
+      markRead({ id: notice.id }, ({ items, unread }) => ({
+        items: items.map((item) => (item.id === notice.id ? { ...item, is_read: 1 } : item)),
+        unread: Math.max(0, unread - 1),
+      }));
+    }
+    if (notice.link) navigate(notice.link);
+  };
+
+  const toggle = () => {
+    if (!open) load();
+    setOpen(!open);
+  };
+
+  const { items, unread, error } = feed;
+  return (
+    <div
+      className="bell"
+      ref={root}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && open) {
+          setOpen(false);
+          trigger.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        className="icon-btn"
+        aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
+        aria-expanded={open}
+        aria-controls="notice-panel"
+        onClick={toggle}
+      >
+        <Bell size={20} aria-hidden="true" />
+        {unread > 0 && <span className="bell-badge" aria-hidden="true">{unread > 9 ? '9+' : unread}</span>}
+      </button>
+      {open && (
+        <section id="notice-panel" className="bell-panel" aria-label="Notifications">
+          <header>
+            <h2>Notifications</h2>
+            <button
+              type="button"
+              className="bell-all"
+              disabled={!unread}
+              onClick={() => markRead({ all: true }, ({ items: list }) => ({ items: list.map((item) => ({ ...item, is_read: 1 })), unread: 0 }))}
+            >
+              <CheckCheck size={18} aria-hidden="true" />Mark all read
+            </button>
+          </header>
+          {error && !items && <ErrorState error={error} onRetry={() => load()} />}
+          {!error && !items && <Loading />}
+          {items && !items.length && (
+            <EmptyState title="No notifications yet"><p className="muted">Updates on your applications and payouts show up here.</p></EmptyState>
+          )}
+          {items?.length > 0 && (
+            <ul>
+              {items.map((notice) => {
+                const Icon = NOTICE_ICONS[notice.type] || Bell;
+                return (
+                  <li key={notice.id}>
+                    <button type="button" className="bell-item" data-unread={!notice.is_read} onClick={() => choose(notice)}>
+                      <Icon size={20} aria-hidden="true" />
+                      <span>
+                        <strong>{notice.title}</strong>
+                        <span>{notice.message}</span>
+                        <small className="muted">{timeAgo(notice.created_at)}</small>
+                      </span>
+                      {!notice.is_read && <span className="bell-dot" role="img" aria-label="Unread" />}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {error && items && <p className="bell-error" role="alert">Could not refresh. Showing the last loaded list.</p>}
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -59,6 +206,7 @@ export default function Layout() {
       <header className="topbar">
         <Brand />
         <p className="who"><strong>{name}</strong><span className="muted"> {user.role} account</span></p>
+        {user.role !== 'admin' && <NotificationBell />}
         <ThemeToggle />
         <button type="button" className="btn btn-secondary" onClick={logout}>
           <LogOut size={18} aria-hidden="true" /><span>Log out</span>

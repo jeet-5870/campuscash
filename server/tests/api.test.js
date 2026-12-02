@@ -652,3 +652,135 @@ describe('logging', () => {
     }
   });
 });
+
+describe('notifications', () => {
+  const join = async (city = 'Kanpur') => {
+    const email = `n-${crypto.randomUUID()}@campuscash.test`;
+    const { token, user } = await call(201, 'post', '/api/auth/register', {
+      body: { role: 'student', name: 'Notice Tester', email, password: PASSWORD, city },
+    });
+    return { token, id: user.id };
+  };
+  const inbox = (token) => call(200, 'get', '/api/notifications', { token });
+  const titles = async (token) => (await inbox(token)).notifications.map((n) => n.title);
+
+  it('requires a signed-in user and returns only their own notifications', async () => {
+    await call(401, 'get', '/api/notifications');
+    const { notifications, unread_count: unread } = await inbox(tokens.student);
+    assert.ok(notifications.length <= 30);
+    assert.equal(unread, notifications.filter((n) => !n.is_read).length);
+    const { notifications: others } = await inbox(tokens.college);
+    assert.ok(others.every((n) => !notifications.some((mine) => mine.id === n.id)));
+  });
+
+  it('tells students in the same city about a new admission post and campaign, and nobody else', async () => {
+    const local = await join('Kanpur');
+    const away = await join('Agra');
+    await call(201, 'post', '/api/admissions', { as: 'college', body: postInput({ title: 'Fan-out GNM' }) });
+    await call(201, 'post', '/api/campaigns', { as: 'brand', body: campaignInput({ city: 'Kanpur', title: 'Fan-out Reel' }) });
+    await call(201, 'post', '/api/campaigns', { as: 'brand', body: campaignInput({ title: 'Nationwide Reel' }) });
+    const [campaign, admission] = (await inbox(local.token)).notifications;
+    assert.equal(admission.type, 'opportunity');
+    assert.equal(admission.link, '/student?tab=admissions');
+    assert.match(campaign.message, /₹900/);
+    assert.equal((await inbox(local.token)).unread_count, 2);
+    assert.equal((await inbox(away.token)).notifications.length, 0);
+  });
+
+  it('skips suspended students when announcing a listing', async () => {
+    const student = await join('Kanpur');
+    await call(200, 'patch', `/api/admin/users/${student.id}`, { as: 'admin', body: { is_active: 0 } });
+    await call(201, 'post', '/api/admissions', { as: 'college', body: postInput() });
+    const row = await db.get('SELECT COUNT(*) AS total FROM notifications WHERE user_id = ?', [student.id]);
+    assert.equal(row.total, 0);
+  });
+
+  it('notifies the student when a college changes an application status', async () => {
+    const student = await join();
+    const { post } = await call(201, 'post', '/api/admissions', { as: 'college', body: postInput() });
+    const { application } = await call(201, 'post', `/api/admissions/${post.id}/apply`, { token: student.token, body: {} });
+    assert.ok((await titles(tokens.college)).includes('New application'));
+    await call(200, 'patch', `/api/admissions/applications/${application.id}/status`, { as: 'college', body: { status: 'Contacted' } });
+    const [latest] = (await inbox(student.token)).notifications;
+    assert.equal(latest.title, 'Application contacted');
+    assert.match(latest.message, /updated your application for GNM Admissions to Contacted/);
+    assert.doesNotMatch(latest.message, /guarantee|scholarship/i);
+    assert.equal(latest.link, '/student/applications');
+  });
+
+  it('does not notify when a status change is refused', async () => {
+    const student = await join();
+    const { post } = await call(201, 'post', '/api/admissions', { as: 'college', body: postInput() });
+    const { application } = await call(201, 'post', `/api/admissions/${post.id}/apply`, { token: student.token, body: {} });
+    await call(200, 'patch', `/api/admissions/applications/${application.id}/status`, { as: 'college', body: { status: 'Rejected' } });
+    const before = (await inbox(student.token)).notifications.length;
+    await call(409, 'patch', `/api/admissions/applications/${application.id}/status`, { as: 'college', body: { status: 'Admitted' } });
+    assert.equal((await inbox(student.token)).notifications.length, before);
+  });
+
+  it('notifies through select, changes requested and approval, crediting the wallet in the same step', async () => {
+    const student = await join();
+    const { campaign } = await call(201, 'post', '/api/campaigns', { as: 'brand', body: campaignInput({ payout: 1234 }) });
+    const { application } = await call(201, 'post', `/api/campaigns/${campaign.id}/apply`, { token: student.token, body: {} });
+    const status = (value) => call(200, 'patch', `/api/campaigns/applications/${application.id}/status`, { as: 'brand', body: { status: value } });
+    const submit = () => call(200, 'post', `/api/campaigns/applications/${application.id}/submit`, { token: student.token, body: SUBMISSION });
+
+    await status('Selected');
+    assert.equal((await inbox(student.token)).notifications[0].title, 'You were selected');
+    await submit();
+    await status('Selected');
+    assert.equal((await inbox(student.token)).notifications[0].title, 'Changes requested');
+    await submit();
+    await call(200, 'post', `/api/campaigns/applications/${application.id}/approve`, { as: 'brand' });
+
+    const [payout] = (await inbox(student.token)).notifications;
+    assert.equal(payout.type, 'wallet');
+    assert.equal(payout.message, '₹1,234 was added to your wallet for Test Reel.');
+    assert.equal(payout.link, '/student/wallet');
+    const brandTitles = await titles(tokens.brand);
+    assert.ok(brandTitles.includes('New creator application') && brandTitles.includes('Content submitted'));
+    const credits = await db.get('SELECT COUNT(*) AS total FROM wallet_transactions WHERE campaign_application_id = ?', [application.id]);
+    assert.equal(credits.total, 1);
+  });
+
+  it('notifies when a brand declines a creator', async () => {
+    const student = await join();
+    const { campaign } = await call(201, 'post', '/api/campaigns', { as: 'brand', body: campaignInput() });
+    const { application } = await call(201, 'post', `/api/campaigns/${campaign.id}/apply`, { token: student.token, body: {} });
+    await call(200, 'patch', `/api/campaigns/applications/${application.id}/status`, { as: 'brand', body: { status: 'Rejected' } });
+    assert.equal((await inbox(student.token)).notifications[0].title, 'Application not selected');
+  });
+
+  it('marks one or all notifications read, only for the owner', async () => {
+    const student = await join();
+    await call(201, 'post', '/api/admissions', { as: 'college', body: postInput() });
+    await call(201, 'post', '/api/admissions', { as: 'college', body: postInput() });
+    const { notifications, unread_count: unread } = await inbox(student.token);
+    assert.equal(unread, 2);
+    await call(404, 'patch', '/api/notifications/read', { as: 'college', body: { id: notifications[0].id } });
+    assert.equal((await inbox(student.token)).unread_count, 2);
+    assert.deepEqual(await call(200, 'patch', '/api/notifications/read', { token: student.token, body: { id: notifications[0].id } }), { unread_count: 1 });
+    assert.deepEqual(await call(200, 'patch', '/api/notifications/read', { token: student.token, body: { id: notifications[0].id } }), { unread_count: 1 });
+    assert.deepEqual(await call(200, 'patch', '/api/notifications/read', { token: student.token, body: { all: true } }), { unread_count: 0 });
+    for (const body of [{}, { id: 'x' }, { id: 0 }, { id: 1.5 }, { all: 'yes' }]) {
+      await call(400, 'patch', '/api/notifications/read', { token: student.token, body });
+    }
+    await call(404, 'patch', '/api/notifications/read', { token: student.token, body: { id: 99999999 } });
+    await call(401, 'patch', '/api/notifications/read', { body: { all: true } });
+  });
+
+  it('returns the newest 30 first while counting every unread one', async () => {
+    const student = await join();
+    for (let i = 1; i <= 35; i += 1) {
+      await db.run("INSERT INTO notifications (user_id, type, title, message) VALUES (?, 'campaign', ?, 'm')", [student.id, `n${i}`]);
+    }
+    const { notifications, unread_count: unread } = await inbox(student.token);
+    assert.equal(notifications.length, 30);
+    assert.equal(notifications[0].title, 'n35');
+    assert.equal(unread, 35);
+  });
+
+  it('rejects unknown notification types', async () => {
+    await assert.rejects(db.run("INSERT INTO notifications (user_id, type, title, message) VALUES (1, 'bogus', 't', 'm')"), /CHECK/);
+  });
+});

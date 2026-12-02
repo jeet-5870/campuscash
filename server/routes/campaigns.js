@@ -3,6 +3,7 @@ const db = require('../db');
 const { optionalAuth, requireRole } = require('../middleware/auth');
 const v = require('../middleware/validate');
 const logger = require('../utils/logger');
+const { notify, notifyCity, inr } = require('./notifications');
 
 const CONTENT_TYPES = ['Instagram Reel', 'YouTube Short', 'Story', 'UGC Video'];
 const TAGS = ['#Ad', '#PaidPartnership'];
@@ -122,6 +123,12 @@ router.post('/', requireRole('brand'), async (req, res) => {
   );
   const campaign = await db.get(`${CAMPAIGN_SELECT} WHERE c.id = ?`, [lastID]);
   logger.audit(req, 'campaign created', { campaignId: lastID, title: data.title, payout: data.payout });
+  await notifyCity(campaign.city, {
+    type: 'opportunity',
+    title: `New campaign in ${campaign.city}`,
+    message: `${campaign.company_name} pays ${inr(campaign.payout)} for ${campaign.title}. Applications are open.`,
+    link: '/student?tab=campaigns',
+  });
   res.status(201).json({ campaign: withNotice(campaign) });
 });
 
@@ -144,6 +151,9 @@ router.post('/:id/apply', requireRole('student'), async (req, res) => {
       'INSERT INTO campaign_applications (campaign_id, student_id, pitch) VALUES (?, ?, ?)',
       [id, req.user.id, pitch],
     );
+    await notify(tx, campaign.brand_id, {
+      type: 'campaign', title: 'New creator application', message: `${req.user.name} applied to ${campaign.title}.`, link: '/brand/applicants',
+    });
     return getApplication(tx, lastID);
   });
   logger.audit(req, 'campaign application submitted', { applicationId: application.id, campaignId: id });
@@ -159,7 +169,7 @@ router.post('/applications/:id/submit', requireRole('student'), async (req, res)
 
   const application = await db.transaction(async (tx) => {
     const row = await tx.get(
-      `SELECT a.status, c.deadline FROM campaign_applications a
+      `SELECT a.status, c.deadline, c.brand_id, c.title FROM campaign_applications a
        JOIN campaigns c ON c.id = a.campaign_id
        WHERE a.id = ? AND a.student_id = ?`,
       [id, req.user.id],
@@ -172,6 +182,9 @@ router.post('/applications/:id/submit', requireRole('student'), async (req, res)
          submitted_at = CURRENT_TIMESTAMP WHERE id = ?`,
       [contentUrl, id],
     );
+    await notify(tx, row.brand_id, {
+      type: 'campaign', title: 'Content submitted', message: `${req.user.name} submitted content for ${row.title}.`, link: '/brand/applicants',
+    });
     return getApplication(tx, id);
   });
   logger.audit(req, 'campaign content submitted', { applicationId: id });
@@ -201,6 +214,16 @@ router.patch('/applications/:id/status', requireRole('brand'), async (req, res) 
       if (total >= row.creator_slots) throw new v.HttpError(409, 'All creator slots are filled');
     }
     await tx.run('UPDATE campaign_applications SET status = ? WHERE id = ?', [status, id]);
+    const notice = {
+      Selected: requestingChanges
+        ? ['Changes requested', `The brand asked for changes to your content for ${row.title}. Update it and submit again.`]
+        : ['You were selected', `You were selected for ${row.title}. Submit your content link before the deadline.`],
+      Rejected: ['Application not selected', `Your application for ${row.title} was not selected.`],
+    }[status];
+    await notify(tx, row.student_id, {
+      type: 'campaign', title: notice[0], message: notice[1],
+      link: status === 'Selected' ? '/student/submissions' : '/student/applications',
+    });
     return getApplication(tx, id);
   });
   logger.audit(req, 'campaign application status changed', { applicationId: id, status });
@@ -223,6 +246,9 @@ router.post('/applications/:id/approve', requireRole('brand'), async (req, res) 
        VALUES (?, 'credit', ?, ?, ?)`,
       [row.student_id, row.payout, `Payout: ${row.title}`, id],
     );
+    await notify(tx, row.student_id, {
+      type: 'wallet', title: 'Payout credited', message: `${inr(row.payout)} was added to your wallet for ${row.title}.`, link: '/student/wallet',
+    });
     return {
       application: await getApplication(tx, id),
       transaction: await tx.get('SELECT * FROM wallet_transactions WHERE id = ?', [lastID]),

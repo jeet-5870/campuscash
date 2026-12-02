@@ -1,3 +1,4 @@
+const fs = require('node:fs');
 const path = require('node:path');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
@@ -21,6 +22,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/admissions', require('./routes/admissions'));
 app.use('/api/campaigns', require('./routes/campaigns'));
 app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/admin', require('./routes/admin'));
 
 app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
@@ -42,6 +44,20 @@ app.use((err, req, res, next) => {
   return res.status(status).json({ error: status >= 500 ? 'Something went wrong' : error, fields: err.fields });
 });
 
+// Only a database with no users is filled, so existing data is never touched or wiped.
+async function seedIfEmpty() {
+  const { count } = await db.get('SELECT COUNT(*) AS count FROM users');
+  if (count !== 0) return false;
+  try {
+    await db.exec(fs.readFileSync(path.join(__dirname, 'seed.sql'), 'utf8'));
+  } catch (err) {
+    await db.exec('ROLLBACK').catch(() => {}); // seed.sql opens its own transaction; leave nothing half-loaded.
+    throw err;
+  }
+  console.log('Empty database seeded with demo data');
+  return true;
+}
+
 async function start() {
   if ((process.env.JWT_SECRET || '').length < 32) {
     throw new Error('JWT_SECRET must be set in server/.env (at least 32 characters)');
@@ -53,6 +69,7 @@ async function start() {
     process.exit(1);
   });
   await db.init();
+  await seedIfEmpty();
   await ensureAdmin();
   const port = Number(process.env.PORT) || 5000;
   // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback.
@@ -73,4 +90,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = app;
+module.exports = Object.assign(app, { seedIfEmpty });

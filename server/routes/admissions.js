@@ -3,6 +3,7 @@ const db = require('../db');
 const { requireRole } = require('../middleware/auth');
 const v = require('../middleware/validate');
 const logger = require('../utils/logger');
+const { notify, notifyCity } = require('./notifications');
 
 const CATEGORIES = ['Pharmacy', 'Nursing/Paramedical', 'BBA', 'BCA', 'Polytechnic', 'Diploma', 'UG'];
 const BENEFIT_NOTICE = 'Benefits are offered by the college under the listed terms. '
@@ -97,6 +98,12 @@ router.post('/', requireRole('college'), async (req, res) => {
   );
   const post = await db.get(`${POST_SELECT} WHERE p.id = ?`, [lastID]);
   logger.audit(req, 'admission post created', { postId: lastID, title: data.title });
+  await notifyCity(post.city, {
+    type: 'opportunity',
+    title: `New admissions in ${post.city}`,
+    message: `${post.college_name} is accepting applications for ${post.course_name}. Read the benefit terms before you apply.`,
+    link: '/student?tab=admissions',
+  });
   res.status(201).json({ post: withNotice(post) });
 });
 
@@ -140,6 +147,9 @@ router.post('/:id/apply', requireRole('student'), async (req, res) => {
        VALUES (?, ?, ?, ?, ?)`,
       [id, req.user.id, message, post.benefit_amount, post.benefit_terms],
     );
+    await notify(tx, post.college_id, {
+      type: 'admission', title: 'New application', message: `${req.user.name} applied for ${post.title}.`, link: '/college/leads',
+    });
     return tx.get('SELECT * FROM admission_applications WHERE id = ?', [lastID]);
   });
   logger.audit(req, 'admission application submitted', { applicationId: application.id, postId: id });
@@ -152,8 +162,9 @@ router.patch('/applications/:id/status', requireRole('college'), async (req, res
 
   const application = await db.transaction(async (tx) => {
     const row = await tx.get(
-      `SELECT a.status, a.post_id, p.seats FROM admission_applications a
+      `SELECT a.status, a.post_id, a.student_id, p.seats, p.title, c.college_name FROM admission_applications a
        JOIN admission_posts p ON p.id = a.post_id
+       JOIN college_profiles c ON c.user_id = p.college_id
        WHERE a.id = ? AND p.college_id = ?`,
       [id, req.user.id],
     );
@@ -168,6 +179,12 @@ router.patch('/applications/:id/status', requireRole('college'), async (req, res
       'UPDATE admission_applications SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
       [status, id],
     );
+    await notify(tx, row.student_id, {
+      type: 'admission',
+      title: `Application ${status.toLowerCase()}`,
+      message: `${row.college_name} updated your application for ${row.title} to ${status}.`,
+      link: '/student/applications',
+    });
     return tx.get('SELECT * FROM admission_applications WHERE id = ?', [id]);
   });
   logger.audit(req, 'admission application status changed', { applicationId: id, postId: application.post_id, status });

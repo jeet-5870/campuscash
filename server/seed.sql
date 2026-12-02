@@ -75,4 +75,9 @@ INSERT INTO campaign_applications
 INSERT INTO wallet_transactions (student_id, type, amount, description, campaign_application_id, created_at) VALUES
   (1, 'credit', 1500, 'Payout: Exam Prep With StudyNest', 1, datetime('now', '-2 days'));
 
+INSERT INTO notifications (user_id, type, title, message, link, is_read, created_at) VALUES
+  (1, 'wallet',      'Payout credited', '₹1,500 was added to your wallet for Exam Prep With StudyNest.', '/student/wallet', 1, datetime('now', '-2 days')),
+  (1, 'campaign',    'You were selected', 'Chai Junction selected you for My Chai Break Reel. Submit your content before the deadline.', '/student/submissions', 0, datetime('now', '-1 day')),
+  (1, 'opportunity', 'New campaign in Kanpur', 'My Chai Break Reel pays ₹700. Applications are open.', '/student?tab=campaigns', 0, datetime('now', '-3 hours'));
+
 COMMIT;

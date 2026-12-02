@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Mail, MapPin } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import DownloadApp from './DownloadApp';
 import { Modal } from './ui';
 
 // No default address: a guessed one could send people's mail to a stranger.
@@ -107,9 +108,10 @@ export default function Footer() {
       <footer className="site-footer">
         <div className="footer-columns">
           <div>
-            <Link className="brand" to="/" onClick={toTop} aria-label="CampusCash home">Campus<b>Cash</b></Link>
+            <Link className="brand" to="/" onClick={toTop} aria-label="CampusCash home"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></Link>
             <p><strong>Your Admission. Your Benefit. — Get Benefits • Earn • Grow</strong></p>
             <p className="muted">Connecting students, colleges, and brands across Uttar Pradesh &amp; India</p>
+            <DownloadApp variant="footer" />
           </div>
           <nav aria-labelledby="footer-platform">
             <h2 id="footer-platform">Platform</h2>
