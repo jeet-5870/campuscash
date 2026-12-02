@@ -42,8 +42,8 @@ export class ApiError extends Error {
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (handler) => { onUnauthorized = handler; };
 
-async function request(method, path, { body, signal } = {}) {
-  const token = tokenStore.get();
+async function request(method, path, { body, signal, auth = true } = {}) {
+  const token = auth ? tokenStore.get() : null;
   const controller = new AbortController();
   const abort = () => controller.abort();
   const timer = setTimeout(abort, TIMEOUT_MS);

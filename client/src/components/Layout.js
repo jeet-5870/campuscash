@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { Building2, CirclePlus, Clapperboard, ClipboardList, Compass, LogOut, Megaphone, Moon, Sun, Users, Wallet } from 'lucide-react';
+import { Building2, CirclePlus, Clapperboard, ClipboardList, Compass, LayoutDashboard, LogOut, Megaphone, Moon, Server, Sun, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import Footer from './Footer';
 
 const NAV = {
   student: [
@@ -20,6 +21,12 @@ const NAV = {
     ['/brand', 'Campaigns', Megaphone],
     ['/brand/new', 'New campaign', CirclePlus],
     ['/brand/applicants', 'Applicants', Users],
+  ],
+  admin: [
+    ['/admin', 'Overview', LayoutDashboard],
+    ['/admin/users', 'Users', Users],
+    ['/admin/listings', 'Listings', ClipboardList],
+    ['/admin/system', 'System', Server],
   ],
 };
 
@@ -69,6 +76,7 @@ export default function Layout() {
         </nav>
       </div>
       <main id="main" tabIndex={-1}><Outlet /></main>
+      <Footer />
     </div>
   );
 }

@@ -1,12 +1,18 @@
+const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const db = require('../db');
-const { HttpError } = require('./validate');
+const { HttpError, ...rules } = require('./validate');
+const logger = require('../utils/logger');
 
 const signToken = (userId) => jwt.sign({}, process.env.JWT_SECRET, {
   algorithm: 'HS256',
   subject: String(userId),
   expiresIn: process.env.JWT_EXPIRES_IN || '7d',
 });
+
+function assertActive(account) {
+  if (!account.is_active) throw new HttpError(403, 'This account is suspended');
+}
 
 async function authenticate(req, res, next) {
   const [scheme, token] = (req.headers.authorization || '').split(' ');
@@ -20,11 +26,19 @@ async function authenticate(req, res, next) {
   }
 
   // Read the role from the database so deleted or changed accounts lose access immediately.
-  const user = await db.get('SELECT id, name, email, phone, role, created_at FROM users WHERE id = ?', [payload.sub]);
+  const user = await db.get(
+    'SELECT id, name, email, phone, role, is_active, created_at FROM users WHERE id = ?',
+    [payload.sub],
+  );
   if (!user) throw new HttpError(401, 'Account no longer exists');
+  if (!user.is_active) logger.auth('WARN', 'request blocked: account suspended', { userId: user.id, ip: req.ip });
+  assertActive(user);
   req.user = user;
   next();
 }
+
+// Anonymous requests continue without a user, but a token that is sent must still be valid.
+const optionalAuth = (req, res, next) => (req.headers.authorization ? authenticate(req, res, next) : next());
 
 const requireRole = (...roles) => [
   authenticate,
@@ -34,4 +48,18 @@ const requireRole = (...roles) => [
   },
 ];
 
-module.exports = { signToken, authenticate, requireRole };
+// Registration never grants admin, so a deployment creates (or re-keys) its admin from the environment.
+async function ensureAdmin({ ADMIN_EMAIL, ADMIN_PASSWORD } = process.env) {
+  if (!ADMIN_EMAIL && !ADMIN_PASSWORD) return;
+  const email = rules.email.parse(ADMIN_EMAIL);
+  const password = rules.password(12).parse(ADMIN_PASSWORD);
+  if (!email || !password) throw new Error('Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD of 12 to 72 characters');
+  const { changes } = await db.run(
+    `INSERT INTO users (name, email, password_hash, role) VALUES ('CampusCash Admin', ?, ?, 'admin')
+     ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash WHERE users.role = 'admin'`,
+    [email, await bcrypt.hash(password, 10)],
+  );
+  if (!changes) throw new Error('ADMIN_EMAIL belongs to a non-admin account');
+}
+
+module.exports = { signToken, assertActive, authenticate, optionalAuth, requireRole, ensureAdmin };

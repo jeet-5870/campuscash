@@ -11,22 +11,24 @@ INSERT INTO users (id, name, email, phone, password_hash, role) VALUES
   (6,  'Sunita Agarwal',   'agra.college@campuscash.test',     '9000000006', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'college'),
   (7,  'Karan Mehrotra',   'brand@campuscash.test',            '9000000007', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand'),
   (8,  'Ananya Saxena',    'studynest@campuscash.test',        '9000000008', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand'),
-  (9,  'Imran Qureshi',    'petha.co@campuscash.test',         '9000000009', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand');
+  (9,  'Imran Qureshi',    'petha.co@campuscash.test',         '9000000009', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand'),
+  -- Local and demo use only: the API refuses this password when NODE_ENV=production.
+  (10, 'CampusCash Admin', 'admin@campuscash.test',            NULL,         '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'admin');
 
 INSERT INTO student_profiles (user_id, city, education_level, instagram_handle, youtube_channel, followers_count) VALUES
   (1, 'Kanpur',  'Class 12 (PCB)',   '@aman.kanpur',   NULL,                  2400),
   (2, 'Lucknow', 'Class 12 (Commerce)', '@priya.lko',  'Priya From Lucknow',  5800),
   (3, 'Agra',    'Class 10',         '@faizan.agra',   NULL,                  1100);
 
-INSERT INTO college_profiles (user_id, college_name, city, address, website, is_verified) VALUES
+INSERT INTO college_profiles (user_id, college_name, city, address, website, verified) VALUES
   (4, 'Gangetic Institute of Pharmacy',            'Kanpur',  'Kalyanpur, GT Road, Kanpur',     'https://gip.example.com', 1),
   (5, 'Awadh College of Management & Technology',  'Lucknow', 'Gomti Nagar, Lucknow',           'https://acmt.example.com', 1),
   (6, 'Taj City Polytechnic',                      'Agra',    'Sikandra, Mathura Road, Agra',   'https://tcp.example.com', 1);
 
-INSERT INTO brand_profiles (user_id, company_name, industry, city, website) VALUES
-  (7, 'Chai Junction',   'Food & Beverage', 'Kanpur',  'https://chaijunction.example.com'),
-  (8, 'StudyNest',       'EdTech',          'Lucknow', 'https://studynest.example.com'),
-  (9, 'Agra Petha Co.',  'Packaged Foods',  'Agra',    'https://pethaco.example.com');
+INSERT INTO brand_profiles (user_id, company_name, industry, city, website, verified) VALUES
+  (7, 'Chai Junction',   'Food & Beverage', 'Kanpur',  'https://chaijunction.example.com', 1),
+  (8, 'StudyNest',       'EdTech',          'Lucknow', 'https://studynest.example.com',    1),
+  (9, 'Agra Petha Co.',  'Packaged Foods',  'Agra',    'https://pethaco.example.com',      0);
 
 INSERT INTO admission_posts
   (id, college_id, title, course_name, course_category, eligibility, annual_fee, seats, benefit_amount, benefit_terms, last_date) VALUES

@@ -13,12 +13,15 @@ Object.assign(process.env, {
   DB_PATH: path.join(tempDir, 'test.db'),
   JWT_SECRET: crypto.randomBytes(32).toString('hex'),
   JWT_EXPIRES_IN: '1h',
+  LOG_DIR: path.join(tempDir, 'logs'),
 });
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const app = require('../server');
 const db = require('../db');
+const logger = require('../utils/logger');
+const { ensureAdmin } = require('../middleware/auth');
 
 const PASSWORD = 'Campus@123';
 const INJECTION = "' OR 1=1 --";
@@ -30,6 +33,7 @@ const ACCOUNTS = {
   otherCollege: 'lucknow.college@campuscash.test',
   brand: 'brand@campuscash.test',
   otherBrand: 'studynest@campuscash.test',
+  admin: 'admin@campuscash.test',
 };
 const tokens = {};
 
@@ -89,8 +93,8 @@ after(async () => {
 describe('auth', () => {
   const profiles = {
     student: { city: 'Agra' },
-    college: { college_name: 'Test College', city: 'Kanpur', is_verified: 1 },
-    brand: { company_name: 'Test Brand', industry: 'Retail' },
+    college: { college_name: 'Test College', city: 'Kanpur', verified: 1, is_active: 0 },
+    brand: { company_name: 'Test Brand', industry: 'Retail', verified: 1 },
   };
 
   for (const [role, profile] of Object.entries(profiles)) {
@@ -100,7 +104,7 @@ describe('auth', () => {
       const registered = await call(201, 'post', '/api/auth/register', { body });
       assert.equal(registered.user.role, role);
       assert.equal(registered.user.password_hash, undefined);
-      if (role === 'college') assert.equal(registered.profile.is_verified, 0, 'colleges cannot verify themselves');
+      if (role !== 'student') assert.equal(registered.profile.verified, 0, 'accounts cannot verify themselves');
 
       const { password_hash: hash } = await db.get('SELECT password_hash FROM users WHERE email = ?', [email]);
       assert.match(hash, /^\$2[aby]\$/);
@@ -111,8 +115,13 @@ describe('auth', () => {
     });
   }
 
-  it('rejects an unknown role', async () => {
-    await call(400, 'post', '/api/auth/register', { body: { role: 'admin' } });
+  it('never registers an admin', async () => {
+    const users = await userCount();
+    const { fields } = await call(400, 'post', '/api/auth/register', {
+      body: { role: 'admin', name: 'Intruder', email: 'intruder@example.com', password: 'Secret@123456' },
+    });
+    assert.ok(fields.role);
+    assert.equal(await userCount(), users);
   });
 
   it('rejects a duplicate email with 409, ignoring case', async () => {
@@ -262,6 +271,47 @@ describe('campaign flow and wallet integrity', () => {
   });
 });
 
+describe('public listings', () => {
+  const keys = (value) => Object.keys(value).sort();
+
+  it('returns open admissions without a token', async () => {
+    const { posts } = await call(200, 'get', '/api/admissions');
+    assert.ok(posts.length > 0);
+    for (const field of ['title', 'course_name', 'course_category', 'city', 'college_name', 'annual_fee',
+      'benefit_amount', 'benefit_terms', 'last_date', 'seats']) {
+      assert.ok(posts.every((post) => post[field] !== undefined), field);
+    }
+    assert.ok(posts.every((post) => !Object.keys(post).some((key) => /student|email|phone|password/.test(key))));
+  });
+
+  it('shows anonymous visitors only allow-listed campaign fields', async () => {
+    const { campaigns } = await call(200, 'get', '/api/campaigns');
+    assert.ok(campaigns.length > 0);
+    for (const campaign of campaigns) {
+      assert.deepEqual(keys(campaign), ['asci_disclosure_required', 'brand_name', 'brief', 'category', 'city',
+        'deadline', 'deliverable_type', 'id', 'max_creators', 'payout_per_creator', 'title']);
+      assert.equal(campaign.asci_disclosure_required, true);
+    }
+  });
+
+  it('hides full campaigns from visitors but not from signed-in students', async () => {
+    const { campaign } = await call(201, 'post', '/api/campaigns', { as: 'brand', body: campaignInput({ creator_slots: 1 }) });
+    const listed = async (options) => (await call(200, 'get', '/api/campaigns', options)).campaigns
+      .find((item) => item.id === campaign.id);
+    assert.ok(await listed());
+    const { application } = await call(201, 'post', `/api/campaigns/${campaign.id}/apply`, { as: 'student', body: {} });
+    await call(200, 'patch', `/api/campaigns/applications/${application.id}/status`, { as: 'brand', body: { status: 'Selected' } });
+    assert.equal(await listed(), undefined);
+    const full = await listed({ as: 'student' });
+    assert.equal(full.slots_filled, 1);
+    assert.ok(full.company_name && full.disclosure_notice && full.payout);
+  });
+
+  it('rejects an invalid token instead of silently treating it as anonymous', async () => {
+    await call(401, 'get', '/api/campaigns', { token: 'not-a-jwt' });
+  });
+});
+
 describe('edge cases and security', () => {
   it('blocks a duplicate admission application', async () => {
     await call(201, 'post', '/api/admissions/2/apply', { as: 'student', body: {} });
@@ -335,5 +385,270 @@ describe('edge cases and security', () => {
     const { application } = await call(201, 'post', '/api/admissions/1/apply', { token, body: { message: INJECTION } });
     assert.equal(application.message, INJECTION);
     assert.equal(await userCount(), users + 1);
+  });
+});
+
+describe('admin', () => {
+  const routes = [
+    ['get', '/overview'], ['get', '/system'], ['get', '/accounts'], ['get', '/admissions'], ['get', '/campaigns'],
+    ['patch', '/colleges/4/verify'], ['patch', '/brands/7/verify'], ['patch', '/users/1'],
+    ['patch', '/admissions/1'], ['patch', '/campaigns/1'], ['get', '/logs?file=access'],
+  ];
+  const login = (status, email, password = PASSWORD) => call(status, 'post', '/api/auth/login', { body: { email, password } });
+  const patch = (status, url, body) => call(status, 'patch', `/api/admin${url}`, { as: 'admin', body });
+
+  it('signs in with a null profile', async () => {
+    const session = await login(200, ACCOUNTS.admin);
+    assert.equal(session.user.role, 'admin');
+    assert.equal(session.profile, null);
+    assert.equal((await call(200, 'get', '/api/auth/me', { as: 'admin' })).profile, null);
+  });
+
+  it('admits only admins to every admin route', async () => {
+    for (const [method, url] of routes) {
+      const body = method === 'patch' ? {} : undefined;
+      await call(401, method, `/api/admin${url}`, { body });
+      for (const as of ['student', 'college', 'brand']) await call(403, method, `/api/admin${url}`, { as, body });
+    }
+  });
+
+  it('reports totals and system status that match the database', async () => {
+    const { overview } = await call(200, 'get', '/api/admin/overview', { as: 'admin' });
+    assert.equal(overview.students, await total("SELECT COUNT(*) AS total FROM users WHERE role = 'student'"));
+    assert.equal(overview.colleges_verified + overview.colleges_pending, await total('SELECT COUNT(*) AS total FROM college_profiles'));
+    assert.equal(overview.total_credited, await total('SELECT SUM(amount) AS total FROM wallet_transactions'));
+    const { system } = await call(200, 'get', '/api/admin/system', { as: 'admin' });
+    assert.equal(system.node_version, process.version);
+    assert.equal(system.node_env, 'test');
+    assert.ok(system.database_bytes > 0 && system.uptime_seconds >= 0);
+    assert.equal(system.tables.users, await userCount());
+    assert.deepEqual(Object.keys(system.tables), ['users', 'admission_posts', 'admission_applications',
+      'campaigns', 'campaign_applications', 'wallet_transactions']);
+  });
+
+  it('lists non-admin accounts without password hashes', async () => {
+    const { accounts } = await call(200, 'get', '/api/admin/accounts', { as: 'admin' });
+    assert.equal(accounts.length, await total("SELECT COUNT(*) AS total FROM users WHERE role != 'admin'"));
+    assert.ok(accounts.every((account) => account.role !== 'admin' && !('password_hash' in account)));
+  });
+
+  it('verifies and unverifies only matching accounts', async () => {
+    const flag = (table, id) => total(`SELECT verified AS total FROM ${table} WHERE user_id = ?`, [id]);
+    await patch(200, '/brands/9/verify', { verified: 1 });
+    assert.equal(await flag('brand_profiles', 9), 1);
+    await patch(200, '/colleges/4/verify', { verified: 0 });
+    assert.equal(await flag('college_profiles', 4), 0);
+    await patch(200, '/colleges/4/verify', { verified: 1 });
+    for (const verified of [2, '1', true, undefined]) await patch(400, '/colleges/4/verify', { verified });
+    await patch(404, '/colleges/7/verify', { verified: 1 });
+  });
+
+  it('edits users and refuses to suspend an admin', async () => {
+    const { user } = await patch(200, '/users/2', { name: '  Priya S  ', phone: '', role: 'admin' });
+    assert.deepEqual([user.name, user.phone, user.role], ['Priya S', null, 'student']);
+    await patch(400, '/users/2', { phone: '123' });
+    await patch(400, '/users/2', { role: 'admin' });
+    await patch(404, '/users/999999', { name: 'Nobody' });
+    const { error } = await patch(409, '/users/10', { is_active: 0 });
+    assert.equal(error, 'You cannot suspend your own account');
+    await call(200, 'get', '/api/admin/overview', { as: 'admin' });
+  });
+
+  it('locks out a suspended account, hides its listings and restores both', async () => {
+    const posts = async () => (await call(200, 'get', '/api/admissions')).posts.filter((p) => p.college_id === 5).length;
+    const before = await posts();
+    assert.ok(before > 0);
+    await patch(200, '/users/5', { is_active: 0 });
+    await login(403, ACCOUNTS.otherCollege);
+    await login(401, ACCOUNTS.otherCollege, 'wrong-password');
+    await call(403, 'get', '/api/auth/me', { as: 'otherCollege' });
+    await call(403, 'get', '/api/admissions/mine', { as: 'otherCollege' });
+    assert.equal(await posts(), 0);
+    await call(404, 'get', '/api/admissions/4');
+    await call(404, 'post', '/api/admissions/4/apply', { as: 'student', body: {} });
+    await patch(200, '/users/5', { is_active: 1 });
+    assert.equal(await posts(), before);
+    await call(200, 'get', '/api/auth/me', { as: 'otherCollege' });
+
+    await patch(200, '/users/9', { is_active: 0 });
+    const { campaigns } = await call(200, 'get', '/api/campaigns');
+    assert.ok(!campaigns.some((c) => c.brand_name === 'Agra Petha Co.'));
+    await call(404, 'get', '/api/campaigns/4');
+    await call(404, 'post', '/api/campaigns/4/apply', { as: 'student', body: {} });
+    await patch(200, '/users/9', { is_active: 1 });
+  });
+
+  it('edits admission posts without rewriting what students were offered', async () => {
+    const snapshot = () => db.get('SELECT benefit_amount, benefit_terms FROM admission_applications WHERE id = 1');
+    const offered = { ...await snapshot() };
+    const { post } = await patch(200, '/admissions/1', { benefit_amount: 100, benefit_terms: 'Revised terms.', college_id: 5, seats: 1 });
+    assert.deepEqual([post.benefit_amount, post.college_id, post.seats], [100, 4, 60]);
+    assert.deepEqual({ ...await snapshot() }, offered);
+    await patch(400, '/admissions/1', { college_id: 5 });
+    await patch(400, '/admissions/1', { annual_fee: -1 });
+    await patch(400, '/admissions/1', { last_date: '2000-01-01' });
+    await patch(200, '/admissions/1', { status: 'Closed' });
+    await db.run("UPDATE admission_posts SET last_date = '2000-01-01' WHERE id = 1");
+    await patch(409, '/admissions/1', { status: 'Open' });
+    await patch(200, '/admissions/1', { status: 'Open', last_date: FUTURE });
+  });
+
+  it('freezes the campaign offer once creators have applied', async () => {
+    // Campaign 2 has a submitted and a pending application.
+    await patch(409, '/campaigns/2', { payout: 1 });
+    await patch(409, '/campaigns/2', { disclosure_tag: '#PaidPartnership' });
+    await patch(400, '/campaigns/2', { payout: 0 });
+    await patch(200, '/campaigns/2', { payout: 1200, title: 'Renamed' });
+    assert.equal(await total('SELECT payout AS total FROM campaigns WHERE id = 2'), 1200);
+    const { campaign } = await call(201, 'post', '/api/campaigns', { as: 'brand', body: campaignInput() });
+    const edited = await patch(200, `/campaigns/${campaign.id}`, { payout: 1100, disclosure_tag: '#PaidPartnership', status: 'Closed' });
+    assert.deepEqual([edited.campaign.payout, edited.campaign.status], [1100, 'Closed']);
+    const id = await createSubmission();
+    const { campaign_id: submitted } = await db.get('SELECT campaign_id FROM campaign_applications WHERE id = ?', [id]);
+    await db.run('INSERT INTO campaign_applications (campaign_id, student_id, status) VALUES (?, 2, ?)', [submitted, 'Selected']);
+    await patch(409, `/campaigns/${submitted}`, { creator_slots: 1 });
+  });
+
+  it('refuses the published admin password in production', async () => {
+    process.env.NODE_ENV = 'production';
+    try {
+      await login(403, ACCOUNTS.admin);
+      await login(200, ACCOUNTS.student);
+    } finally {
+      process.env.NODE_ENV = 'test';
+    }
+  });
+
+  it('creates and re-keys an admin from the environment, but never promotes a user', async () => {
+    const env = { ADMIN_EMAIL: 'Owner@Example.com', ADMIN_PASSWORD: 'first-long-password' };
+    await ensureAdmin(env);
+    await ensureAdmin({ ...env, ADMIN_PASSWORD: 'second-long-password' });
+    assert.equal((await login(200, 'owner@example.com', 'second-long-password')).user.role, 'admin');
+    await login(401, 'owner@example.com', 'first-long-password');
+    await assert.rejects(ensureAdmin({ ...env, ADMIN_PASSWORD: 'short' }), /12 to 72/);
+    await assert.rejects(ensureAdmin({ ADMIN_PASSWORD: env.ADMIN_PASSWORD }), /ADMIN_EMAIL/);
+    await assert.rejects(ensureAdmin({ ...env, ADMIN_EMAIL: ACCOUNTS.student }), /non-admin/);
+    await login(200, ACCOUNTS.student);
+    await ensureAdmin({});
+  });
+});
+
+describe('logging', () => {
+  // Entries are written asynchronously, so poll until the expected line appears.
+  async function find(file, text) {
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      const lines = await logger.tail(file, 500);
+      const hit = lines.filter((line) => line.includes(text));
+      if (hit.length) return hit;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    return assert.fail(`${file}.log has no line containing ${text}`);
+  }
+  const login = (status, email, password = PASSWORD) => call(status, 'post', '/api/auth/login', { body: { email, password } });
+  const patch = (status, url, body) => call(status, 'patch', `/api/admin${url}`, { as: 'admin', body });
+
+  it('records requests with status, duration, user and no query string', async () => {
+    await call(200, 'get', '/api/auth/me?secret=1', { as: 'student' });
+    const [line] = await find('access', 'GET /api/auth/me');
+    assert.match(line, /^\[\d{4}-\d\d-\d\dT[\d:.]+Z\] \[INFO\] GET \/api\/auth\/me \| /);
+    assert.doesNotMatch(line, /secret/);
+    const meta = JSON.parse(line.split(' | ')[1]);
+    assert.equal(meta.status, 200);
+    assert.equal(meta.role, 'student');
+    assert.equal(typeof meta.duration_ms, 'number');
+    assert.ok(meta.userId && meta.ip);
+  });
+
+  it('logs auth events without passwords or tokens', async () => {
+    const wrong = 'Wrong-password-9';
+    await login(401, ACCOUNTS.student, wrong);
+    await login(401, 'nobody@campuscash.test', wrong);
+    const session = await login(200, ACCOUNTS.student);
+    const failed = await find('auth', 'login failed');
+    assert.ok(failed.some((line) => line.includes(ACCOUNTS.student) && line.includes('wrong_password')));
+    assert.ok(failed.some((line) => line.includes('nobody@campuscash.test') && line.includes('unknown_email')));
+    await find('auth', 'login success');
+    const everything = (await logger.tail('auth', 500)).join('\n') + (await logger.tail('access', 500)).join('\n');
+    assert.ok(!everything.includes(wrong));
+    assert.ok(!everything.includes(session.token));
+  });
+
+  it('logs suspended-account blocks at login and on an existing token', async () => {
+    const email = `logs-${Date.now()}@campuscash.test`;
+    const input = { role: 'student', name: 'Log Tester', email, password: PASSWORD, city: 'Kanpur' };
+    const { token, user } = await call(201, 'post', '/api/auth/register', { body: input });
+    await find('auth', `"email":"${email}"`);
+    await patch(200, `/users/${user.id}`, { is_active: 0 });
+    await login(403, email);
+    await call(403, 'get', '/api/auth/me', { token });
+    await find('auth', 'login blocked: account suspended');
+    await find('auth', 'request blocked: account suspended');
+    const [audit] = await find('audit', `"targetUserId":${user.id}`);
+    assert.match(audit, /user suspended/);
+  });
+
+  it('logs the wallet credit with the approval', async () => {
+    const { campaign } = await call(201, 'post', '/api/campaigns', { as: 'brand', body: campaignInput({ payout: 777 }) });
+    const { application } = await call(201, 'post', `/api/campaigns/${campaign.id}/apply`, { as: 'student', body: {} });
+    await call(200, 'patch', `/api/campaigns/applications/${application.id}/status`, { as: 'brand', body: { status: 'Selected' } });
+    await call(200, 'post', `/api/campaigns/applications/${application.id}/submit`, { as: 'student', body: SUBMISSION });
+    await call(200, 'post', `/api/campaigns/applications/${application.id}/approve`, { as: 'brand' });
+    const meta = JSON.parse((await find('audit', 'wallet credit')).at(-1).split(' | ')[1]);
+    assert.equal(meta.amount, 777);
+    assert.equal(meta.role, 'brand');
+    await find('audit', 'campaign content approved');
+  });
+
+  it('does not log a failed change as done', async () => {
+    const before = (await logger.tail('audit', 500)).length;
+    await call(404, 'post', '/api/campaigns/applications/999999/approve', { as: 'brand' });
+    assert.equal((await logger.tail('audit', 500)).length, before);
+  });
+
+  it('writes 500 errors with a stack trace to error.log only', async () => {
+    const original = db.get;
+    db.get = async () => { throw new Error('database exploded'); };
+    try {
+      await call(500, 'get', '/api/health');
+    } finally {
+      db.get = original;
+    }
+    const [line] = await find('error', 'GET /api/health');
+    assert.match(line, /database exploded/);
+    assert.match(line, /stack/);
+    assert.ok(!line.includes('\n'));
+    await find('access', '[ERROR] GET /api/health');
+  });
+
+  it('serves allow-listed files to admins only', async () => {
+    const body = await call(200, 'get', '/api/admin/logs?file=access&lines=3', { as: 'admin' });
+    assert.equal(body.file, 'access');
+    assert.ok(body.lines.length > 0 && body.lines.length <= 3);
+    const unseen = await call(200, 'get', '/api/admin/logs?file=error', { as: 'admin' });
+    assert.ok(Array.isArray(unseen.lines));
+    await call(401, 'get', '/api/admin/logs?file=access');
+    await call(403, 'get', '/api/admin/logs?file=access', { as: 'student' });
+  });
+
+  it('rejects anything but the four file names', async () => {
+    for (const file of ['../../.env', '..%2F..%2F.env', 'access.log', 'ACCESS', '/etc/passwd', 'access/../auth', '']) {
+      await call(400, 'get', `/api/admin/logs?file=${file}`, { as: 'admin' });
+    }
+    await call(400, 'get', '/api/admin/logs', { as: 'admin' });
+    await call(400, 'get', '/api/admin/logs?file=access&lines=0', { as: 'admin' });
+    await call(400, 'get', '/api/admin/logs?file=access&lines=501', { as: 'admin' });
+    await assert.rejects(logger.tail('../server', 5), RangeError);
+  });
+
+  it('returns an empty list when a log file is missing', async () => {
+    const file = path.join(tempDir, 'logs', 'audit.log');
+    await logger.tail('audit', 1);
+    const kept = fs.readFileSync(file);
+    fs.rmSync(file);
+    try {
+      assert.deepEqual((await call(200, 'get', '/api/admin/logs?file=audit', { as: 'admin' })).lines, []);
+    } finally {
+      fs.writeFileSync(file, kept);
+    }
   });
 });

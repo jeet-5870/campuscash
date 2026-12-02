@@ -6,7 +6,8 @@ CREATE TABLE IF NOT EXISTS users (
   email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
   phone         TEXT,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL CHECK (role IN ('student', 'college', 'brand')),
+  role          TEXT NOT NULL CHECK (role IN ('student', 'college', 'brand', 'admin')),
+  is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS college_profiles (
   state        TEXT NOT NULL DEFAULT 'Uttar Pradesh',
   address      TEXT,
   website      TEXT,
-  is_verified  INTEGER NOT NULL DEFAULT 0 CHECK (is_verified IN (0, 1))
+  verified     INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS brand_profiles (
@@ -35,7 +36,8 @@ CREATE TABLE IF NOT EXISTS brand_profiles (
   company_name TEXT NOT NULL,
   industry     TEXT NOT NULL,
   city         TEXT,
-  website      TEXT
+  website      TEXT,
+  verified     INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS admission_posts (

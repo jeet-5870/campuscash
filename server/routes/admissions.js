@@ -2,6 +2,7 @@ const router = require('express').Router();
 const db = require('../db');
 const { requireRole } = require('../middleware/auth');
 const v = require('../middleware/validate');
+const logger = require('../utils/logger');
 
 const CATEGORIES = ['Pharmacy', 'Nursing/Paramedical', 'BBA', 'BCA', 'Polytechnic', 'Diploma', 'UG'];
 const BENEFIT_NOTICE = 'Benefits are offered by the college under the listed terms. '
@@ -20,8 +21,10 @@ const postRules = {
   last_date: v.futureDate,
 };
 
-const POST_SELECT = `SELECT p.*, c.college_name, c.city, c.is_verified AS college_verified
+const POST_SELECT = `SELECT p.*, c.college_name, c.city, c.verified AS college_verified
   FROM admission_posts p JOIN college_profiles c ON c.user_id = p.college_id`;
+// A suspended college's posts are hidden from the public and closed to applications.
+const ACTIVE_OWNER = 'p.college_id IN (SELECT id FROM users WHERE is_active = 1)';
 
 const withNotice = (post) => ({ ...post, benefit_notice: BENEFIT_NOTICE });
 const countAdmitted = async (tx, postId) => (await tx.get(
@@ -39,12 +42,12 @@ router.get('/', async (req, res) => {
   });
   const posts = await db.all(
     `${POST_SELECT}
-     WHERE p.status = 'Open' AND p.last_date >= ?1
+     WHERE p.status = 'Open' AND p.last_date >= ?1 AND ${ACTIVE_OWNER}
        AND (?2 IS NULL OR c.city = ?2 COLLATE NOCASE)
        AND (?3 IS NULL OR p.course_category = ?3)
        AND (?4 IS NULL OR instr(lower(p.title || ' ' || p.course_name || ' ' || c.college_name), lower(?4)) > 0)
        AND (?5 IS NULL OR p.annual_fee <= ?5)
-       AND (?6 IS NULL OR c.is_verified = 1)
+       AND (?6 IS NULL OR c.verified = 1)
      ORDER BY p.last_date, p.id`,
     [v.today(), q.city, q.category, q.q, q.max_fee, q.verified],
   );
@@ -79,7 +82,7 @@ router.get('/applications', requireRole('student', 'college'), async (req, res) 
 });
 
 router.get('/:id', async (req, res) => {
-  const post = await db.get(`${POST_SELECT} WHERE p.id = ?`, [v.parseId(req.params.id)]);
+  const post = await db.get(`${POST_SELECT} WHERE p.id = ? AND ${ACTIVE_OWNER}`, [v.parseId(req.params.id)]);
   if (!post) throw new v.HttpError(404, 'Admission post not found');
   res.json({ post: withNotice(post) });
 });
@@ -93,6 +96,7 @@ router.post('/', requireRole('college'), async (req, res) => {
     [req.user.id, ...Object.keys(postRules).map((key) => data[key])],
   );
   const post = await db.get(`${POST_SELECT} WHERE p.id = ?`, [lastID]);
+  logger.audit(req, 'admission post created', { postId: lastID, title: data.title });
   res.status(201).json({ post: withNotice(post) });
 });
 
@@ -117,6 +121,7 @@ router.patch('/:id', requireRole('college'), async (req, res) => {
     );
     return tx.get(`${POST_SELECT} WHERE p.id = ?`, [id]);
   });
+  logger.audit(req, 'admission post updated', { postId: id, fields: Object.keys(changes) });
   res.json({ post: withNotice(post) });
 });
 
@@ -125,7 +130,7 @@ router.post('/:id/apply', requireRole('student'), async (req, res) => {
   const { message } = v.validate(req.body ?? {}, { message: v.optional(v.text(500)) });
 
   const application = await db.transaction(async (tx) => {
-    const post = await tx.get('SELECT * FROM admission_posts WHERE id = ?', [id]);
+    const post = await tx.get(`SELECT * FROM admission_posts p WHERE p.id = ? AND ${ACTIVE_OWNER}`, [id]);
     if (!post) throw new v.HttpError(404, 'Admission post not found');
     if (post.status !== 'Open' || post.last_date < v.today()) {
       throw new v.HttpError(409, 'Applications are closed for this post');
@@ -137,6 +142,7 @@ router.post('/:id/apply', requireRole('student'), async (req, res) => {
     );
     return tx.get('SELECT * FROM admission_applications WHERE id = ?', [lastID]);
   });
+  logger.audit(req, 'admission application submitted', { applicationId: application.id, postId: id });
   res.status(201).json({ application });
 });
 
@@ -164,7 +170,8 @@ router.patch('/applications/:id/status', requireRole('college'), async (req, res
     );
     return tx.get('SELECT * FROM admission_applications WHERE id = ?', [id]);
   });
+  logger.audit(req, 'admission application status changed', { applicationId: id, postId: application.post_id, status });
   res.json({ application });
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { postRules });

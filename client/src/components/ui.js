@@ -120,6 +120,7 @@ const TONES = {
   Submitted: 'warn', 'Changes requested': 'warn', Expired: 'warn',
   Approved: 'good', Admitted: 'good', Open: 'good',
   Rejected: 'bad',
+  Verified: 'info', Pending: 'warn', Active: 'good', Suspended: 'bad', 'Owner suspended': 'bad',
 };
 
 export const Badge = ({ value }) => <span className={`badge badge-${TONES[value] || 'plain'}`}>{value}</span>;

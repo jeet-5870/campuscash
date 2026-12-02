@@ -1,7 +1,8 @@
 const router = require('express').Router();
 const db = require('../db');
-const { requireRole } = require('../middleware/auth');
+const { optionalAuth, requireRole } = require('../middleware/auth');
 const v = require('../middleware/validate');
+const logger = require('../utils/logger');
 
 const CONTENT_TYPES = ['Instagram Reel', 'YouTube Short', 'Story', 'UGC Video'];
 const TAGS = ['#Ad', '#PaidPartnership'];
@@ -19,14 +20,31 @@ const campaignRules = {
   disclosure_tag: v.optional(v.oneOf(TAGS), '#Ad'),
 };
 
-const CAMPAIGN_SELECT = `SELECT c.*, b.company_name,
+const CAMPAIGN_SELECT = `SELECT c.*, b.company_name, b.industry,
     (SELECT COUNT(*) FROM campaign_applications a
      WHERE a.campaign_id = c.id AND a.status IN ('Selected', 'Submitted', 'Approved')) AS slots_filled
   FROM campaigns c JOIN brand_profiles b ON b.user_id = c.brand_id`;
+// A suspended brand's campaigns are hidden from the public and closed to applications.
+const ACTIVE_OWNER = 'c.brand_id IN (SELECT id FROM users WHERE is_active = 1)';
 
 const withNotice = (campaign) => ({
   ...campaign,
   disclosure_notice: `Paid collaboration: your content must clearly display ${campaign.disclosure_tag} (ASCI guidelines).`,
+});
+
+// Allow-list for anonymous visitors: new columns stay private until they are added here.
+const toPublic = (c) => ({
+  id: c.id,
+  title: c.title,
+  brand_name: c.company_name,
+  category: c.industry,
+  deliverable_type: c.content_type,
+  payout_per_creator: c.payout,
+  max_creators: c.creator_slots,
+  deadline: c.deadline,
+  brief: c.brief,
+  city: c.city,
+  asci_disclosure_required: Boolean(c.disclosure_required),
 });
 
 async function findForBrand(tx, applicationId, brandId) {
@@ -42,7 +60,7 @@ async function findForBrand(tx, applicationId, brandId) {
 
 const getApplication = (tx, id) => tx.get('SELECT * FROM campaign_applications WHERE id = ?', [id]);
 
-router.get('/', async (req, res) => {
+router.get('/', optionalAuth, async (req, res) => {
   const q = v.validate(req.query, {
     city: v.optional(v.text(60)),
     content_type: v.optional(v.oneOf(CONTENT_TYPES)),
@@ -51,7 +69,7 @@ router.get('/', async (req, res) => {
   });
   const campaigns = await db.all(
     `${CAMPAIGN_SELECT}
-     WHERE c.status = 'Open' AND c.deadline >= ?1
+     WHERE c.status = 'Open' AND c.deadline >= ?1 AND ${ACTIVE_OWNER}
        AND (?2 IS NULL OR c.city IS NULL OR c.city = ?2 COLLATE NOCASE)
        AND (?3 IS NULL OR c.content_type = ?3)
        AND (?4 IS NULL OR c.payout >= ?4)
@@ -59,7 +77,12 @@ router.get('/', async (req, res) => {
      ORDER BY c.deadline, c.id`,
     [v.today(), q.city, q.content_type, q.min_payout, q.q],
   );
-  res.json({ campaigns: campaigns.map(withNotice) });
+  res.vary('Authorization');
+  res.json({
+    campaigns: req.user
+      ? campaigns.map(withNotice)
+      : campaigns.filter((c) => c.slots_filled < c.creator_slots).map(toPublic),
+  });
 });
 
 router.get('/mine', requireRole('brand'), async (req, res) => {
@@ -69,7 +92,7 @@ router.get('/mine', requireRole('brand'), async (req, res) => {
 
 router.get('/applications', requireRole('student', 'brand'), async (req, res) => {
   const applications = await db.all(
-    `SELECT a.*, c.title AS campaign_title, c.payout, c.deadline, c.disclosure_tag, b.company_name,
+    `SELECT a.*, c.title AS campaign_title, c.payout, c.deadline, c.deliverables, c.disclosure_tag, b.company_name,
             u.name AS student_name, s.city AS student_city, s.instagram_handle, s.youtube_channel, s.followers_count
      FROM campaign_applications a
      JOIN campaigns c ON c.id = a.campaign_id
@@ -84,7 +107,7 @@ router.get('/applications', requireRole('student', 'brand'), async (req, res) =>
 });
 
 router.get('/:id', async (req, res) => {
-  const campaign = await db.get(`${CAMPAIGN_SELECT} WHERE c.id = ?`, [v.parseId(req.params.id)]);
+  const campaign = await db.get(`${CAMPAIGN_SELECT} WHERE c.id = ? AND ${ACTIVE_OWNER}`, [v.parseId(req.params.id)]);
   if (!campaign) throw new v.HttpError(404, 'Campaign not found');
   res.json({ campaign: withNotice(campaign) });
 });
@@ -98,6 +121,7 @@ router.post('/', requireRole('brand'), async (req, res) => {
     [req.user.id, ...Object.keys(campaignRules).map((key) => data[key])],
   );
   const campaign = await db.get(`${CAMPAIGN_SELECT} WHERE c.id = ?`, [lastID]);
+  logger.audit(req, 'campaign created', { campaignId: lastID, title: data.title, payout: data.payout });
   res.status(201).json({ campaign: withNotice(campaign) });
 });
 
@@ -106,7 +130,7 @@ router.post('/:id/apply', requireRole('student'), async (req, res) => {
   const { pitch } = v.validate(req.body ?? {}, { pitch: v.optional(v.text(500)) });
 
   const application = await db.transaction(async (tx) => {
-    const campaign = await tx.get(`${CAMPAIGN_SELECT} WHERE c.id = ?`, [id]);
+    const campaign = await tx.get(`${CAMPAIGN_SELECT} WHERE c.id = ? AND ${ACTIVE_OWNER}`, [id]);
     if (!campaign) throw new v.HttpError(404, 'Campaign not found');
     if (campaign.status !== 'Open' || campaign.deadline < v.today()) {
       throw new v.HttpError(409, 'This campaign is closed');
@@ -122,6 +146,7 @@ router.post('/:id/apply', requireRole('student'), async (req, res) => {
     );
     return getApplication(tx, lastID);
   });
+  logger.audit(req, 'campaign application submitted', { applicationId: application.id, campaignId: id });
   res.status(201).json({ application });
 });
 
@@ -149,6 +174,7 @@ router.post('/applications/:id/submit', requireRole('student'), async (req, res)
     );
     return getApplication(tx, id);
   });
+  logger.audit(req, 'campaign content submitted', { applicationId: id });
   res.json({ application });
 });
 
@@ -177,6 +203,7 @@ router.patch('/applications/:id/status', requireRole('brand'), async (req, res) 
     await tx.run('UPDATE campaign_applications SET status = ? WHERE id = ?', [status, id]);
     return getApplication(tx, id);
   });
+  logger.audit(req, 'campaign application status changed', { applicationId: id, status });
   res.json({ application });
 });
 
@@ -201,7 +228,12 @@ router.post('/applications/:id/approve', requireRole('brand'), async (req, res) 
       transaction: await tx.get('SELECT * FROM wallet_transactions WHERE id = ?', [lastID]),
     };
   });
+  logger.audit(req, 'campaign content approved', { applicationId: id, studentId: result.transaction.student_id });
+  logger.audit(req, 'wallet credit', {
+    transactionId: result.transaction.id, studentId: result.transaction.student_id,
+    amount: result.transaction.amount, applicationId: id,
+  });
   res.json(result);
 });
 
-module.exports = router;
+module.exports = Object.assign(router, { campaignRules, TAGS });

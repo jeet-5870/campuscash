@@ -1,8 +1,9 @@
 const router = require('express').Router();
 const bcrypt = require('bcryptjs');
 const db = require('../db');
-const { signToken, authenticate } = require('../middleware/auth');
+const { signToken, assertActive, authenticate } = require('../middleware/auth');
 const v = require('../middleware/validate');
+const logger = require('../utils/logger');
 
 // Rule order must match the column order of each INSERT.
 const PROFILES = {
@@ -47,9 +48,12 @@ const PROFILES = {
 // Compared when the email is unknown, so response time does not reveal which accounts exist.
 const DUMMY_HASH = bcrypt.hashSync('unused-password', 10);
 
+// Published in seed.sql, so it must never open an admin account on a live server.
+const DEMO_PASSWORD = 'Campus@123';
+
 async function session(userId) {
   const user = await db.get('SELECT id, name, email, phone, role, created_at FROM users WHERE id = ?', [userId]);
-  const profile = await db.get(PROFILES[user.role].select, [userId]);
+  const profile = user.role === 'admin' ? null : await db.get(PROFILES[user.role].select, [userId]);
   return { user, profile };
 }
 
@@ -74,14 +78,25 @@ router.post('/register', async (req, res) => {
     return lastID;
   });
 
+  logger.auth('INFO', 'register', { userId, email: data.email, role, ip: req.ip });
   res.status(201).json({ token: signToken(userId), ...(await session(userId)) });
 });
 
 router.post('/login', async (req, res) => {
   const { email, password } = v.validate(req.body, { email: v.email, password: v.password() });
-  const account = await db.get('SELECT id, password_hash FROM users WHERE email = ?', [email]);
+  const account = await db.get('SELECT id, role, is_active, password_hash FROM users WHERE email = ?', [email]);
   const matches = await bcrypt.compare(password, account?.password_hash || DUMMY_HASH);
-  if (!account || !matches) throw new v.HttpError(401, 'Incorrect email or password');
+  if (!account || !matches) {
+    logger.auth('WARN', 'login failed', { email, ip: req.ip, reason: account ? 'wrong_password' : 'unknown_email' });
+    throw new v.HttpError(401, 'Incorrect email or password');
+  }
+  if (!account.is_active) logger.auth('WARN', 'login blocked: account suspended', { userId: account.id, email, ip: req.ip });
+  assertActive(account);
+  if (process.env.NODE_ENV === 'production' && account.role === 'admin' && password === DEMO_PASSWORD) {
+    logger.auth('WARN', 'login blocked: demo admin password', { userId: account.id, email, ip: req.ip });
+    throw new v.HttpError(403, 'The demo admin password is disabled on this server');
+  }
+  logger.auth('INFO', 'login success', { userId: account.id, email, role: account.role, ip: req.ip });
   res.json({ token: signToken(account.id), ...(await session(account.id)) });
 });
 

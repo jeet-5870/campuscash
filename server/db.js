@@ -46,12 +46,38 @@ const transaction = (work) => enqueue(async () => {
   }
 });
 
+// CREATE TABLE IF NOT EXISTS leaves existing tables untouched, so older databases are upgraded here.
+async function upgrade(schema) {
+  const columns = await raw.all("SELECT name FROM pragma_table_info('users')");
+  if (!columns.length || columns.some((column) => column.name === 'is_active')) return;
+  // SQLite cannot alter a CHECK constraint, so users is rebuilt. These pragmas keep child rows
+  // and their references to "users" intact; both are ignored inside a transaction.
+  await rawExec('PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON; BEGIN IMMEDIATE;');
+  try {
+    await rawExec(`ALTER TABLE college_profiles RENAME COLUMN is_verified TO verified;
+      ALTER TABLE brand_profiles ADD COLUMN verified INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1));
+      ALTER TABLE users RENAME TO users_old;`);
+    await rawExec(schema);
+    await rawExec(`INSERT INTO users (id, name, email, phone, password_hash, role, created_at)
+        SELECT id, name, email, phone, password_hash, role, created_at FROM users_old;
+      DROP TABLE users_old;
+      COMMIT;`);
+  } catch (err) {
+    await rawExec('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    await rawExec('PRAGMA legacy_alter_table = OFF; PRAGMA foreign_keys = ON;');
+  }
+}
+
 async function init() {
   connection = await new Promise((resolve, reject) => {
     const db = new sqlite3.Database(dbPath(), (err) => (err ? reject(err) : resolve(db)));
   });
   await rawExec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
-  await rawExec(fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8'));
+  const schema = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
+  await upgrade(schema);
+  await rawExec(schema);
 }
 
 const close = () => enqueue(() => new Promise((resolve, reject) => {

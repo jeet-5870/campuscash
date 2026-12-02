@@ -1,6 +1,7 @@
 node_modules/
 .env
 client/build/
+server/logs
 
 *.db
 *.db-shm

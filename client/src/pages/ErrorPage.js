@@ -7,7 +7,7 @@ const SCREENS = {
   403: {
     Icon: LockKeyhole,
     title: 'Access restricted',
-    message: ({ area, role }) => `This page is for ${area} accounts. You are signed in with a ${role} account.`,
+    message: ({ area, role }) => `This page is for ${area} accounts. You are signed in with ${role === 'admin' ? 'an' : 'a'} ${role} account.`,
   },
   404: {
     Icon: SearchX,

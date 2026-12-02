@@ -3,10 +3,15 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const cors = require('cors');
 const db = require('./db');
+const { ensureAdmin } = require('./middleware/auth');
+const logger = require('./utils/logger');
 
 const app = express();
+// Behind Render's proxy, req.ip is the proxy unless this is set (e.g. TRUST_PROXY=1).
+if (process.env.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.TRUST_PROXY) ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY);
 app.use(cors({ origin: (process.env.CLIENT_ORIGIN || 'http://localhost:3000').split(',') }));
 app.use(express.json({ limit: '50kb' }));
+app.use(logger.access);
 
 app.get('/api/health', async (req, res) => {
   await db.get('SELECT 1');
@@ -16,6 +21,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/admissions', require('./routes/admissions'));
 app.use('/api/campaigns', require('./routes/campaigns'));
 app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/admin', require('./routes/admin'));
 
 app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
 
@@ -28,7 +34,10 @@ app.use((err, req, res, next) => {
     return res.status(409).json({ error });
   }
   const status = err.status || 500;
-  if (status >= 500) console.error(err);
+  if (status >= 500) {
+    console.error(err);
+    logger.error(logger.route(req), err, { status, userId: req.user?.id ?? null, ip: req.ip });
+  }
   const error = err.type === 'entity.parse.failed' ? 'Malformed JSON body' : err.message;
   return res.status(status).json({ error: status >= 500 ? 'Something went wrong' : error, fields: err.fields });
 });
@@ -37,7 +46,14 @@ async function start() {
   if ((process.env.JWT_SECRET || '').length < 32) {
     throw new Error('JWT_SECRET must be set in server/.env (at least 32 characters)');
   }
+  process.on('unhandledRejection', (reason) => logger.error('Unhandled rejection', reason instanceof Error ? reason : new Error(String(reason))));
+  process.on('uncaughtException', (err) => {
+    logger.fatalSync('Uncaught exception', err);
+    console.error(err);
+    process.exit(1);
+  });
   await db.init();
+  await ensureAdmin();
   const port = Number(process.env.PORT) || 5000;
   // Express 5 passes listen errors (e.g. EADDRINUSE) to this callback.
   app.listen(port, (err) => {

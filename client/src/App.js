@@ -16,6 +16,7 @@ import Leads from './pages/college/Leads';
 import Campaigns from './pages/brand/Campaigns';
 import CampaignForm from './pages/brand/CampaignForm';
 import Applicants from './pages/brand/Applicants';
+import AdminDashboard from './pages/admin/AdminDashboard';
 
 // Only the signed-in role's routes are mounted; the API enforces the same rule.
 const PAGES = {
@@ -25,6 +26,10 @@ const PAGES = {
   ],
   college: [['', <Posts />], ['new', <PostForm />], ['posts/:id/edit', <PostForm />], ['leads', <Leads />]],
   brand: [['', <Campaigns />], ['new', <CampaignForm />], ['applicants', <Applicants />]],
+  admin: [
+    ['', <AdminDashboard tab="overview" />], ['users', <AdminDashboard tab="users" />],
+    ['listings', <AdminDashboard tab="listings" />], ['system', <AdminDashboard tab="system" />],
+  ],
 };
 const ROLES = Object.keys(PAGES);
 
