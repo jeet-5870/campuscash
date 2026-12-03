@@ -21,8 +21,31 @@ app.get('/api/health', async (req, res) => {
   res.json({ status: 'ok' });
 });
 const APK_SOURCE = 'https://github.com/jeet-5870/campuscash/releases/latest/download/CampusCash.apk';
+const RELEASE_API = '/repos/jeet-5870/campuscash/releases/latest';
 const MAX_APK_DOWNLOADS = 5; // Each one holds an upstream connection open, so cap them on a small instance.
 let apkDownloads = 0;
+
+// Private repositories need the API: look up the asset, then follow GitHub's signed download link.
+// The token goes only to api.github.com, never to the signed URL, and never into a response or log.
+async function fetchPrivateApk(token, signal) {
+  const headers = { Authorization: `Bearer ${token}`, 'User-Agent': 'campuscash-api' };
+  const release = await fetch(`${process.env.GITHUB_API_URL || 'https://api.github.com'}${RELEASE_API}`, {
+    headers: { ...headers, Accept: 'application/vnd.github+json' }, signal,
+  });
+  if (release.status === 404) return null;
+  if (!release.ok) throw new Error(`GitHub release lookup returned ${release.status}`);
+  const asset = (await release.json()).assets?.find((item) => item.name === 'CampusCash.apk');
+  if (!asset) return null;
+  const download = await fetch(asset.url, { headers: { ...headers, Accept: 'application/octet-stream' }, redirect: 'manual', signal });
+  if (download.status === 200) return download;
+  const location = download.headers.get('location');
+  if (![301, 302, 303, 307, 308].includes(download.status) || !location) {
+    throw new Error(`GitHub asset download returned ${download.status}`);
+  }
+  const signed = new URL(location, asset.url);
+  if (signed.protocol !== 'https:' && !process.env.GITHUB_API_URL) throw new Error('GitHub redirected to a non-HTTPS address');
+  return fetch(signed, { signal }); // Deliberately no Authorization header.
+}
 
 // Streams the latest release APK through our domain; nothing is buffered or stored.
 app.get('/api/download/apk', async (req, res) => {
@@ -35,10 +58,13 @@ app.get('/api/download/apk', async (req, res) => {
   const headerTimeout = setTimeout(() => controller.abort(), 15_000);
   res.on('close', () => controller.abort()); // The visitor left, so stop pulling from GitHub.
   try {
-    const upstream = await fetch(process.env.APK_SOURCE_URL || APK_SOURCE, { signal: controller.signal });
+    const token = process.env.GITHUB_TOKEN;
+    const upstream = token && !process.env.APK_SOURCE_URL
+      ? await fetchPrivateApk(token, controller.signal)
+      : await fetch(process.env.APK_SOURCE_URL || APK_SOURCE, { signal: controller.signal });
     clearTimeout(headerTimeout);
-    if (!upstream.ok || !upstream.body) {
-      return res.status(upstream.status === 404 ? 404 : 502).json({ error: 'The Android app is not available to download right now' });
+    if (!upstream?.ok || !upstream.body) {
+      return res.status(!upstream || upstream.status === 404 ? 404 : 502).json({ error: 'The Android app is not available to download right now' });
     }
     // The registered APK type; browsers and Android installers key off this and the .apk name.
     res.setHeader('Content-Type', 'application/vnd.android.package-archive');

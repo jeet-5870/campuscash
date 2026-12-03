@@ -1,4 +1,4 @@
-const { describe, it, before, after } = require('node:test');
+const { describe, it, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -885,5 +885,95 @@ describe('apk download', () => {
       if (status !== 200) await new Promise((resolve) => setTimeout(resolve, 25));
     }
     assert.equal(status, 200);
+  });
+});
+
+describe('apk download from a private repository', () => {
+  const http = require('node:http');
+  const TOKEN = 'ghp_test_token_value';
+  const apk = Buffer.concat([Buffer.from('PK'), crypto.randomBytes(100_000)]);
+  const seen = [];
+  let mode = 'ok';
+  let github;
+  let web;
+  let url;
+
+  before(async () => {
+    github = http.createServer((req, res) => {
+      const origin = `http://127.0.0.1:${github.address().port}`;
+      seen.push({ path: req.url, ...req.headers });
+      const authorised = req.headers.authorization === `Bearer ${TOKEN}` && req.headers['user-agent'] === 'campuscash-api';
+      if (req.url.startsWith('/signed/')) {
+        return req.headers.authorization ? res.writeHead(403).end() : res.writeHead(200, { 'Content-Length': apk.length }).end(apk);
+      }
+      if (!authorised) return res.writeHead(401).end('{"message":"Bad credentials"}');
+      if (req.url === '/repos/jeet-5870/campuscash/releases/latest') {
+        if (mode === 'no-release') return res.writeHead(404).end();
+        if (mode === 'api-down') return res.writeHead(500).end();
+        const assets = mode === 'no-asset' ? [{ name: 'other.zip', url: `${origin}/assets/9` }] : [{ name: 'other.zip', url: `${origin}/assets/9` }, { name: 'CampusCash.apk', url: `${origin}/assets/1` }];
+        return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ assets }));
+      }
+      if (req.url === '/assets/1' && req.headers.accept === 'application/octet-stream') {
+        return mode === 'bad-asset' ? res.writeHead(500).end() : res.writeHead(302, { Location: `${origin}/signed/abc` }).end();
+      }
+      return res.writeHead(404).end();
+    });
+    web = http.createServer(app);
+    await Promise.all([github, web].map((s) => new Promise((resolve) => s.listen(0, '127.0.0.1', resolve))));
+    url = `http://127.0.0.1:${web.address().port}/api/download/apk`;
+  });
+  beforeEach(() => {
+    seen.length = 0;
+    mode = 'ok';
+    delete process.env.APK_SOURCE_URL;
+    process.env.GITHUB_TOKEN = TOKEN;
+    process.env.GITHUB_API_URL = `http://127.0.0.1:${github.address().port}`;
+  });
+  after(async () => {
+    delete process.env.GITHUB_TOKEN;
+    delete process.env.GITHUB_API_URL;
+    await Promise.all([github, web].map((s) => { s.closeAllConnections(); return new Promise((resolve) => s.close(resolve)); }));
+  });
+
+  it('looks up the asset with the token, then downloads from the signed link without it', async () => {
+    const res = await fetch(url);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="CampusCash.apk"');
+    assert.ok(Buffer.from(await res.arrayBuffer()).equals(apk));
+    const [release, asset, signed] = seen;
+    assert.equal(release.accept, 'application/vnd.github+json');
+    assert.equal(asset.accept, 'application/octet-stream');
+    assert.equal(asset.authorization, `Bearer ${TOKEN}`);
+    assert.equal(signed.path, '/signed/abc');
+    assert.equal(signed.authorization, undefined);
+  });
+
+  it('returns 404 when there is no release or no CampusCash.apk asset', async () => {
+    mode = 'no-asset';
+    assert.equal((await fetch(url)).status, 404);
+    mode = 'no-release';
+    assert.equal((await fetch(url)).status, 404);
+  });
+
+  it('returns 502 without leaking the token or GitHub when GitHub fails', async () => {
+    for (const failing of ['api-down', 'bad-asset']) {
+      mode = failing;
+      const res = await fetch(url);
+      assert.equal(res.status, 502);
+      assert.doesNotMatch(await res.text(), new RegExp(`${TOKEN}|github|127\\.0\\.0\\.1|Bearer`, 'i'));
+    }
+    process.env.GITHUB_TOKEN = 'rejected-token';
+    const res = await fetch(url);
+    assert.equal(res.status, 502);
+    assert.doesNotMatch(await res.text(), /rejected-token|Bad credentials/);
+    assert.ok(!(await logger.tail('error', 500)).join('\n').includes(TOKEN));
+  });
+
+  it('lets APK_SOURCE_URL override the token and never sends it there', async () => {
+    process.env.APK_SOURCE_URL = `http://127.0.0.1:${github.address().port}/signed/direct`;
+    assert.equal((await fetch(url)).status, 200);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].authorization, undefined);
   });
 });
