@@ -7,10 +7,14 @@ const os = require('node:os');
 const path = require('node:path');
 
 // Set before the app loads: dotenv never overrides these, so server/.env cannot point tests at real data.
+// Each run uses its own schema inside TEST_DATABASE_URL and drops it afterwards.
+if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to a PostgreSQL connection string to run the tests');
+const testSchema = `test_${crypto.randomBytes(6).toString('hex')}`;
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'campuscash-test-'));
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DB_PATH: path.join(tempDir, 'test.db'),
+  DATABASE_URL: process.env.TEST_DATABASE_URL,
+  DB_SCHEMA: testSchema,
   JWT_SECRET: crypto.randomBytes(32).toString('hex'),
   JWT_EXPIRES_IN: '1h',
   LOG_DIR: path.join(tempDir, 'logs'),
@@ -86,6 +90,7 @@ before(async () => {
 });
 
 after(async () => {
+  await db.exec(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`).catch(() => {});
   await db.close().catch(() => {}); // The database may never have opened if setup failed.
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
@@ -258,12 +263,11 @@ describe('campaign flow and wallet integrity', () => {
   it('rolls back the approval if the wallet credit fails', async (t) => {
     const id = await createSubmission();
     t.mock.method(console, 'error', () => {}); // The expected 500 is logged by the server.
-    await db.exec(`CREATE TRIGGER fail_credit BEFORE INSERT ON wallet_transactions
-      BEGIN SELECT RAISE(ABORT, 'forced failure'); END`);
+    await db.exec('ALTER TABLE wallet_transactions ADD CONSTRAINT fail_credit CHECK (false) NOT VALID');
     try {
       await call(500, 'post', `/api/campaigns/applications/${id}/approve`, { as: 'brand' });
     } finally {
-      await db.exec('DROP TRIGGER fail_credit');
+      await db.exec('ALTER TABLE wallet_transactions DROP CONSTRAINT fail_credit');
     }
     const row = await db.get('SELECT status, approved_at FROM campaign_applications WHERE id = ?', [id]);
     assert.deepEqual({ ...row }, { status: 'Submitted', approved_at: null });
@@ -336,7 +340,7 @@ describe('edge cases and security', () => {
     }
     assert.equal(await campaigns(), rows);
     // The schema enforces it too, in case a future route skips validation.
-    await assert.rejects(db.run('UPDATE campaigns SET payout = ? WHERE id = ?', [-1, 1]), /CHECK constraint/);
+    await assert.rejects(db.run('UPDATE campaigns SET payout = ? WHERE id = ?', [-1, 1]), /check constraint/);
   });
 
   it('rejects applications to closed and expired posts', async () => {
@@ -781,6 +785,36 @@ describe('notifications', () => {
   });
 
   it('rejects unknown notification types', async () => {
-    await assert.rejects(db.run("INSERT INTO notifications (user_id, type, title, message) VALUES (1, 'bogus', 't', 'm')"), /CHECK/);
+    await assert.rejects(db.run("INSERT INTO notifications (user_id, type, title, message) VALUES (1, 'bogus', 't', 'm')"), /check constraint/);
+  });
+});
+
+describe('concurrent writes', () => {
+  const join = async () => (await call(201, 'post', '/api/auth/register', {
+    body: { role: 'student', name: 'Racer', email: `r-${crypto.randomUUID()}@campuscash.test`, password: PASSWORD, city: 'Agra' },
+  })).token;
+
+  it('admits only as many students as there are seats when decisions arrive together', async () => {
+    const { post } = await call(201, 'post', '/api/admissions', { as: 'college', body: postInput({ seats: 1 }) });
+    const applications = [];
+    for (let i = 0; i < 4; i += 1) {
+      const token = await join();
+      applications.push((await call(201, 'post', `/api/admissions/${post.id}/apply`, { token, body: {} })).application.id);
+    }
+    const results = await Promise.all(applications.map((id) => request(app)
+      .patch(`/api/admissions/applications/${id}/status`)
+      .set('Authorization', `Bearer ${tokens.college}`)
+      .send({ status: 'Admitted' })));
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409, 409]);
+    assert.equal(await total("SELECT COUNT(*) AS total FROM admission_applications WHERE post_id = ? AND status = 'Admitted'", [post.id]), 1);
+  });
+
+  it('credits a payout once when the brand approves twice at the same moment', async () => {
+    const id = await createSubmission();
+    const results = await Promise.all([1, 2].map(() => request(app)
+      .post(`/api/campaigns/applications/${id}/approve`)
+      .set('Authorization', `Bearer ${tokens.brand}`)));
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal((await credits(id)).length, 1);
   });
 });

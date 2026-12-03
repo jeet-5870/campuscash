@@ -1,5 +1,4 @@
 const router = require('express').Router();
-const fs = require('node:fs/promises');
 const db = require('../db');
 const { requireRole } = require('../middleware/auth');
 const v = require('../middleware/validate');
@@ -81,16 +80,13 @@ router.get('/system', async (req, res) => {
        (SELECT COUNT(*) FROM campaign_applications) AS campaign_applications,
        (SELECT COUNT(*) FROM wallet_transactions) AS wallet_transactions`,
   );
-  // Recent writes sit in the -wal file until SQLite checkpoints them.
-  const [main, wal] = await Promise.all(['', '-wal'].map((suffix) => (
-    fs.stat(db.dbPath() + suffix).then((file) => file.size, () => null)
-  )));
+  const { bytes } = await db.get('SELECT pg_database_size(current_database()) AS bytes');
   res.json({
     system: {
       uptime_seconds: Math.floor(process.uptime()),
       node_env: process.env.NODE_ENV || null,
       node_version: process.version,
-      database_bytes: main === null ? null : main + (wal || 0),
+      database_bytes: bytes,
       tables,
       checked_at: new Date().toISOString(),
     },

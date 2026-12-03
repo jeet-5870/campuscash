@@ -18,7 +18,7 @@
     "dotenv": "^16.4.7",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
-    "sqlite3": "^5.1.7"
+    "pg": "^8.13.1"
   },
   "devDependencies": {
     "supertest": "^7.1.0"

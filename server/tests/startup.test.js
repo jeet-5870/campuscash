@@ -5,10 +5,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
+if (!process.env.TEST_DATABASE_URL) throw new Error('Set TEST_DATABASE_URL to a PostgreSQL connection string to run the tests');
+const testSchema = `test_${crypto.randomBytes(6).toString('hex')}`;
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'campuscash-startup-'));
 Object.assign(process.env, {
   NODE_ENV: 'test',
-  DB_PATH: path.join(tempDir, 'startup.db'),
+  DATABASE_URL: process.env.TEST_DATABASE_URL,
+  DB_SCHEMA: testSchema,
   JWT_SECRET: crypto.randomBytes(32).toString('hex'),
   LOG_DIR: path.join(tempDir, 'logs'),
 });
@@ -18,8 +21,8 @@ const db = require('../db');
 const { ensureAdmin } = require('../middleware/auth');
 
 async function wipe() {
-  const tables = await db.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'");
-  await db.exec(`PRAGMA foreign_keys = OFF; ${tables.map((t) => `DELETE FROM ${t.name};`).join(' ')} PRAGMA foreign_keys = ON;`);
+  const tables = await db.all('SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema()');
+  await db.exec(`TRUNCATE ${tables.map((t) => t.table_name).join(', ')} RESTART IDENTITY CASCADE`);
 }
 
 const users = async () => (await db.get('SELECT COUNT(*) AS count FROM users')).count;
@@ -27,6 +30,7 @@ const users = async () => (await db.get('SELECT COUNT(*) AS count FROM users')).
 describe('startup seeding', () => {
   before(() => db.init());
   after(async () => {
+    await db.exec(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`).catch(() => {});
     await db.close();
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
@@ -58,10 +62,10 @@ describe('startup seeding', () => {
 
   it('leaves the database empty if the seed fails, so the next start retries', async () => {
     await wipe();
-    await db.exec("CREATE TRIGGER block_seed BEFORE INSERT ON campaigns BEGIN SELECT RAISE(ABORT, 'seed blocked'); END;");
-    await assert.rejects(seedIfEmpty(), /seed blocked/);
+    await db.exec('ALTER TABLE campaigns ADD CONSTRAINT block_seed CHECK (false) NOT VALID');
+    await assert.rejects(seedIfEmpty(), /block_seed/);
     assert.equal(await users(), 0);
-    await db.exec('DROP TRIGGER block_seed');
+    await db.exec('ALTER TABLE campaigns DROP CONSTRAINT block_seed');
     assert.equal(await seedIfEmpty(), true);
   });
 });

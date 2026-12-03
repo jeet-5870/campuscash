@@ -29,10 +29,10 @@ app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
 
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
-  if (err.code === 'SQLITE_CONSTRAINT' && err.message.includes('UNIQUE')) {
+  if (err.code === '23505') { // unique_violation
     let error = 'This record already exists';
-    if (err.message.includes('users.email')) error = 'Email is already registered';
-    else if (err.message.includes('_applications.')) error = 'You have already applied';
+    if (err.constraint?.startsWith('users_email')) error = 'Email is already registered';
+    else if (err.constraint?.endsWith('_student_id_key')) error = 'You have already applied';
     return res.status(409).json({ error });
   }
   const status = err.status || 500;

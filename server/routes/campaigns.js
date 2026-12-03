@@ -71,10 +71,10 @@ router.get('/', optionalAuth, async (req, res) => {
   const campaigns = await db.all(
     `${CAMPAIGN_SELECT}
      WHERE c.status = 'Open' AND c.deadline >= ?1 AND ${ACTIVE_OWNER}
-       AND (?2 IS NULL OR c.city IS NULL OR c.city = ?2 COLLATE NOCASE)
-       AND (?3 IS NULL OR c.content_type = ?3)
-       AND (?4 IS NULL OR c.payout >= ?4)
-       AND (?5 IS NULL OR instr(lower(c.title || ' ' || c.brief || ' ' || b.company_name), lower(?5)) > 0)
+       AND (?2::text IS NULL OR c.city IS NULL OR LOWER(c.city) = LOWER(?2))
+       AND (?3::text IS NULL OR c.content_type = ?3)
+       AND (?4::integer IS NULL OR c.payout >= ?4)
+       AND (?5::text IS NULL OR POSITION(LOWER(?5) IN LOWER(c.title || ' ' || c.brief || ' ' || b.company_name)) > 0)
      ORDER BY c.deadline, c.id`,
     [v.today(), q.city, q.content_type, q.min_payout, q.q],
   );

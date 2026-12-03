@@ -44,11 +44,11 @@ router.get('/', async (req, res) => {
   const posts = await db.all(
     `${POST_SELECT}
      WHERE p.status = 'Open' AND p.last_date >= ?1 AND ${ACTIVE_OWNER}
-       AND (?2 IS NULL OR c.city = ?2 COLLATE NOCASE)
-       AND (?3 IS NULL OR p.course_category = ?3)
-       AND (?4 IS NULL OR instr(lower(p.title || ' ' || p.course_name || ' ' || c.college_name), lower(?4)) > 0)
-       AND (?5 IS NULL OR p.annual_fee <= ?5)
-       AND (?6 IS NULL OR c.verified = 1)
+       AND (?2::text IS NULL OR LOWER(c.city) = LOWER(?2))
+       AND (?3::text IS NULL OR p.course_category = ?3)
+       AND (?4::text IS NULL OR POSITION(LOWER(?4) IN LOWER(p.title || ' ' || p.course_name || ' ' || c.college_name)) > 0)
+       AND (?5::integer IS NULL OR p.annual_fee <= ?5)
+       AND (?6::text IS NULL OR c.verified = 1)
      ORDER BY p.last_date, p.id`,
     [v.today(), q.city, q.category, q.q, q.max_fee, q.verified],
   );

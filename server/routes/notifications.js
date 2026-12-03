@@ -19,7 +19,7 @@ async function notifyCity(city, notice) {
     await db.run(
       `INSERT INTO notifications (user_id, type, title, message, link)
        SELECT s.user_id, ?, ?, ?, ? FROM student_profiles s JOIN users u ON u.id = s.user_id
-       WHERE s.city = ? COLLATE NOCASE AND u.is_active = 1`,
+       WHERE LOWER(s.city) = LOWER(?) AND u.is_active = 1`,
       [...fields(notice), city],
     );
   } catch (err) {

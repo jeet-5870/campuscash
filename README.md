@@ -37,8 +37,9 @@ CampusCash is a responsive web app that connects students, colleges and brands i
 |---|---|
 | Frontend | React with Create React App (`react-scripts`), React Router, Lucide icons, plain CSS |
 | Backend | Node.js, Express 5, JSON Web Tokens, `bcryptjs`, CORS |
-| Database | SQLite (`sqlite3`) with parameterized raw SQL: `schema.sql`, `seed.sql`, loaded by `seed.js` |
+| Database | PostgreSQL (`pg`, e.g. Neon) with parameterized raw SQL: `schema.sql`, `seed.sql`, loaded by `seed.js` |
 
+JavaScript only. No Vite, Prisma or other ORM.
 
 ## Folder structure
 
@@ -46,7 +47,7 @@ CampusCash is a responsive web app that connects students, colleges and brands i
 campuscash/
 ├── server/
 │   ├── server.js           API entry point
-│   ├── db.js               SQLite connection, queries and transactions
+│   ├── db.js               PostgreSQL pool, queries and transactions
 │   ├── schema.sql          Tables, constraints and indexes
 │   ├── seed.sql            Fictional demo data
 │   ├── seed.js             Database reset and seeding
@@ -96,7 +97,9 @@ npm install
 cd ..
 ```
 
-`JWT_SECRET` must be at least 32 characters. `npm run db:init` **deletes the database** and reseeds it, so stop the server first.
+`JWT_SECRET` must be at least 32 characters. Before `npm run db:init`, add `DATABASE_URL=postgresql://user:password@host/dbname` to `server/.env` (a free Neon project works, or a local PostgreSQL; localhost connections skip TLS). `npm run db:init` creates the tables and loads the demo data only if the database has no users; it never deletes anything. To start over, drop the tables yourself or use a new database.
+
+Tests need their own database: set `TEST_DATABASE_URL` to any PostgreSQL connection string, then run `npm test`. Each run creates a temporary schema and drops it afterwards, but use a development database, not production.
 
 ### Run
 
@@ -211,8 +214,8 @@ Create a **Web Service**:
 | Variable | Required | Value |
 |---|---|---|
 | `JWT_SECRET` | Yes | A new random string of at least 32 characters |
-| `CLIENT_ORIGIN` | Yes | The Render URL, e.g. `https://your-app.onrender.com`. No trailing slash; separate several origins with commas and no spaces |
-| `DB_PATH` | With a persistent disk | A file on the disk, e.g. `/var/data/campuscash.db` |
+| `CLIENT_ORIGIN` | Yes | The Vercel URL, e.g. `https://your-app.vercel.app`. No trailing slash; separate several origins with commas and no spaces |
+| `DATABASE_URL` | Yes | The Neon connection string, e.g. `postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require` |
 | `NODE_VERSION` | Recommended | `22` |
 | `JWT_EXPIRES_IN` | No | Token lifetime, default `7d` |
 
@@ -220,28 +223,31 @@ Leave `PORT` unset: Render supplies it. Render sets `NODE_ENV=production` at run
 
 **Database storage**
 
-- **Persistent data:** use a paid instance, attach a persistent disk at `/var/data` and set `DB_PATH`. The API creates the tables on startup. Disks are not available during build or pre-deploy commands, allow only one instance and cause brief downtime on each deploy.
-- **Free instance:** the filesystem is ephemeral, so all data is lost on every redeploy, restart or spin-down.
-- **Throwaway demo only:** to load demo data on every start, use the Start Command `NODE_ENV=development npm run db:init && npm start`. This erases the database and exposes accounts with a public password. Never use it with real data.
-- Resetting the database reuses user IDs. Change `JWT_SECRET` after a reset so old tokens cannot open new accounts.
+- **Data lives in Neon**, so redeploys, restarts and spin-downs of the API no longer lose it. The API creates the tables on startup.
+- **First start:** an empty database is filled with the demo listings and accounts, which share the published password `Campus@123`. Delete those accounts before real use. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12 to 72 characters) to create your own admin.
+- **Throwaway demo only:** `npm run db:init` also loads demo data, but only into an empty database.
 
-
-### Web app on Render (Static Site)
+### Web app on Vercel
 
 | Setting | Value |
 |---|---|
 | Root Directory | `client` |
-| Build Command | `npm install && npm run build` |
-| Publish Directory | `build` |
+| Framework Preset | Create React App |
+| Build Command | `npm run build` |
+| Output Directory | `build` |
 
 | Variable | Required | Value |
 |---|---|---|
-| `REACT_APP_API_URL` | Yes | The Render API URL ending in `/api`, e.g. `https://campuscash-api.onrender.com/api` |
+| `REACT_APP_API_URL` | Yes | The Render URL ending in `/api`, e.g. `https://your-api.onrender.com/api` |
 | `CI` | Only if lint warnings fail the build | `false` |
 
-- `REACT_APP_API_URL` is compiled into the public bundle. Run **Manual Deploy -> Clear build cache & deploy** after changing it, and never put secrets in `REACT_APP_` variables.
-- To prevent `404` errors when refreshing nested routes such as `/student/wallet`, add a rule under **Redirects/Rewrites** in your Render Static Site settings:
-  - **Source:** `/*`
-  - **Destination:** `/index.html`
-  - **Action:** `Rewrite`
-- Add your live Render Static Site URL (e.g. `https://campuscash-web.onrender.com`) and any Render Pull Request preview URLs to `CLIENT_ORIGIN` on the API service before testing against the API.
+- `REACT_APP_API_URL` is compiled into the public bundle. Redeploy after changing it, and never put secrets in `REACT_APP_` variables.
+- Add `client/vercel.json` so that refreshing a page such as `/student/wallet` does not return 404:
+
+```json
+{
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}
+```
+
+- Vercel preview deployments have different URLs. Add each one to `CLIENT_ORIGIN` before testing it against the API.
