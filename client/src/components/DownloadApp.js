@@ -1,7 +1,9 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Download, Smartphone } from 'lucide-react';
+import { API_BASE } from '../services/api';
 
-const APK_URL = process.env.REACT_APP_APK_URL || 'https://github.com/jeet-5870/campuscash/releases/latest/download/CampusCash.apk';
+// Served by our own API, so visitors never see github.com.
+const APK_URL = process.env.REACT_APP_APK_URL || `${API_BASE}/download/apk`;
 const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
 // iPadOS 13+ reports itself as a Mac, so touch support is what tells an iPad apart.
 const isIOS = (/iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream)

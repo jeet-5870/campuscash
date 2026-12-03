@@ -1,5 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const { Readable } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
 const cors = require('cors');
@@ -17,6 +19,46 @@ app.use(logger.access);
 app.get('/api/health', async (req, res) => {
   await db.get('SELECT 1');
   res.json({ status: 'ok' });
+});
+const APK_SOURCE = 'https://github.com/jeet-5870/campuscash/releases/latest/download/CampusCash.apk';
+const MAX_APK_DOWNLOADS = 5; // Each one holds an upstream connection open, so cap them on a small instance.
+let apkDownloads = 0;
+
+// Streams the latest release APK through our domain; nothing is buffered or stored.
+app.get('/api/download/apk', async (req, res) => {
+  if (apkDownloads >= MAX_APK_DOWNLOADS) {
+    res.setHeader('Retry-After', '30');
+    return res.status(503).json({ error: 'Too many downloads right now. Try again in a moment.' });
+  }
+  apkDownloads += 1;
+  const controller = new AbortController();
+  const headerTimeout = setTimeout(() => controller.abort(), 15_000);
+  res.on('close', () => controller.abort()); // The visitor left, so stop pulling from GitHub.
+  try {
+    const upstream = await fetch(process.env.APK_SOURCE_URL || APK_SOURCE, { signal: controller.signal });
+    clearTimeout(headerTimeout);
+    if (!upstream.ok || !upstream.body) {
+      return res.status(upstream.status === 404 ? 404 : 502).json({ error: 'The Android app is not available to download right now' });
+    }
+    // The registered APK type; browsers and Android installers key off this and the .apk name.
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="CampusCash.apk"');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const length = upstream.headers.get('content-length');
+    if (length) res.setHeader('Content-Length', length);
+    await pipeline(Readable.fromWeb(upstream.body), res);
+  } catch (err) {
+    if (res.headersSent) return res.destroy(); // Mid-download: all that is left is to cut the connection.
+    if (!res.destroyed) {
+      logger.error('APK download failed', err);
+      res.status(err.name === 'AbortError' ? 504 : 502).json({ error: 'The Android app is not available to download right now' });
+    }
+  } finally {
+    clearTimeout(headerTimeout);
+    apkDownloads -= 1;
+  }
+  return undefined;
 });
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/admissions', require('./routes/admissions'));

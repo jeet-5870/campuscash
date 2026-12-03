@@ -818,3 +818,72 @@ describe('concurrent writes', () => {
     assert.equal((await credits(id)).length, 1);
   });
 });
+
+describe('apk download', () => {
+  const http = require('node:http');
+  const apk = Buffer.concat([Buffer.from('PK'), crypto.randomBytes(200_000)]);
+  const held = new Set();
+  let origin;
+  let upstream;
+  let web;
+  let url;
+
+  before(async () => {
+    upstream = http.createServer((req, res) => {
+      if (req.url === '/apk') return res.writeHead(302, { Location: '/files/CampusCash.apk' }).end();
+      if (req.url === '/files/CampusCash.apk') return res.writeHead(200, { 'Content-Length': apk.length }).end(apk);
+      if (req.url === '/hang') { held.add(res); return res.writeHead(200).write('PK'); }
+      return res.writeHead(req.url === '/gone' ? 404 : 500).end();
+    });
+    web = http.createServer(app);
+    await Promise.all([upstream, web].map((s) => new Promise((resolve) => s.listen(0, '127.0.0.1', resolve))));
+    origin = `http://127.0.0.1:${upstream.address().port}`;
+    url = `http://127.0.0.1:${web.address().port}/api/download/apk`;
+  });
+  after(async () => {
+    delete process.env.APK_SOURCE_URL;
+    held.forEach((res) => res.destroy());
+    await Promise.all([upstream, web].map((s) => { s.closeAllConnections(); return new Promise((resolve) => s.close(resolve)); }));
+  });
+  const from = (route) => { process.env.APK_SOURCE_URL = `${origin}${route}`; };
+
+  it('streams the file through our domain with download headers, following the upstream redirect', async () => {
+    from('/apk');
+    const res = await fetch(url, { redirect: 'manual' });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-disposition'), 'attachment; filename="CampusCash.apk"');
+    assert.equal(res.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.equal(res.headers.get('content-length'), String(apk.length));
+    assert.equal(res.headers.get('location'), null);
+    assert.ok(Buffer.from(await res.arrayBuffer()).equals(apk));
+  });
+
+  it('reports a missing or broken release instead of sending an empty file', async () => {
+    from('/gone');
+    assert.equal((await fetch(url)).status, 404);
+    from('/broken');
+    assert.equal((await fetch(url)).status, 502);
+    process.env.APK_SOURCE_URL = 'http://127.0.0.1:1/apk';
+    const res = await fetch(url);
+    assert.equal(res.status, 502);
+    assert.doesNotMatch(await res.text(), /127\.0\.0\.1|github/);
+  });
+
+  it('limits simultaneous downloads and frees the slot when a visitor leaves', async () => {
+    from('/hang');
+    const clients = await Promise.all(Array.from({ length: 5 }, () => new Promise((resolve) => {
+      const req = http.get(url, (res) => { res.once('data', () => resolve(req)); });
+    })));
+    const blocked = await fetch(url);
+    assert.equal(blocked.status, 503);
+    assert.ok(blocked.headers.get('retry-after'));
+    clients.forEach((req) => req.destroy());
+    from('/apk');
+    let status;
+    for (let attempt = 0; attempt < 40 && status !== 200; attempt += 1) {
+      status = (await fetch(url)).status;
+      if (status !== 200) await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    assert.equal(status, 200);
+  });
+});

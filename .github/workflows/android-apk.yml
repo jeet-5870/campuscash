@@ -20,6 +20,8 @@ jobs:
     name: Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: client
@@ -47,8 +49,30 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
+          mv app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/CampusCash.apk
       - uses: actions/upload-artifact@v4
         with:
           name: CampusCash-debug-apk
-          path: client/android/app/build/outputs/apk/debug/app-debug.apk
+          path: client/android/app/build/outputs/apk/debug/CampusCash.apk
           if-no-files-found: error
+      # A release does not move its tag when updated, so point `latest` at this commit first.
+      - name: Move the latest tag
+        if: github.ref == 'refs/heads/main'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true \
+            || gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/latest -f sha="$GITHUB_SHA"
+      - name: Publish the latest release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: CampusCash (latest build)
+          body: Debug build from ${{ github.sha }}. Downloaded through the CampusCash website.
+          make_latest: true
+          files: client/android/app/build/outputs/apk/debug/CampusCash.apk
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

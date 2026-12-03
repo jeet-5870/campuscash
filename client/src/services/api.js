@@ -1,4 +1,5 @@
 const BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:5000/api';
+export const API_BASE = BASE_URL;
 const TIMEOUT_MS = 15000;
 export const TOKEN_KEY = 'campuscash_token';
 
