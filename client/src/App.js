@@ -17,8 +17,8 @@ import Campaigns from './pages/brand/Campaigns';
 import CampaignForm from './pages/brand/CampaignForm';
 import Applicants from './pages/brand/Applicants';
 import AdminDashboard from './pages/admin/AdminDashboard';
+import Maintenance from './pages/Maintenance';
 
-// Only the signed-in role's routes are mounted; the API enforces the same rule.
 const PAGES = {
   student: [
     ['', <Discover />], ['applications', <Applications />],
@@ -35,6 +35,10 @@ const ROLES = Object.keys(PAGES);
 
 export default function App() {
   const { status, user, error, retry, logout } = useAuth();
+
+  if (process.env.REACT_APP_MAINTENANCE_MODE === 'true') {
+    return <Maintenance />;
+  }
 
   if (status === 'loading') return <Loading label="Signing you in" />;
   if (status === 'error') {
@@ -65,7 +69,6 @@ export default function App() {
           <Route key={path} path={`/${user.role}/${path}`} element={element} />
         ))}
       </Route>
-      {/* Logging in leaves the URL on /login or /register, so these must lead to the dashboard. */}
       {['/', '/login', '/register'].map((path) => (
         <Route key={path} path={path} element={<Navigate to={home} replace />} />
       ))}
