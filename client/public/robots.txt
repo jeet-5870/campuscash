@@ -14,5 +14,9 @@ Disallow: /brand/
 Disallow: /agent$
 Disallow: /agent/
 Disallow: /thank-you
+Disallow: /admin
+Disallow: /admin/
+Disallow: /verify-email
+Disallow: /magic-login
 
-Sitemap: https://campuscash-web.onrender.com/sitemap.xml
+Sitemap: https://campuscash.in/sitemap.xml

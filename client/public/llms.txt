@@ -41,6 +41,6 @@ Pharmacy, Nursing/Paramedical, BBA, BCA, Polytechnic, Diploma and UG.
 - The wallet is a record of earnings. Bank and UPI withdrawals are not available yet.
 
 ## Links
-- [Home](https://campuscash-web.onrender.com/)
-- [Log in](https://campuscash-web.onrender.com/login)
-- [Create an account](https://campuscash-web.onrender.com/register)
+- [Home](https://campuscash.in/)
+- [Log in](https://campuscash.in/login)
+- [Create an account](https://campuscash.in/register)
