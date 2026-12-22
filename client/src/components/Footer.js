@@ -5,8 +5,8 @@ import { useAuth } from '../context/AuthContext';
 import DownloadApp from './DownloadApp';
 import { Modal } from './ui';
 
-// No default address: a guessed one could send people's mail to a stranger.
-const SUPPORT_EMAIL = (process.env.REACT_APP_SUPPORT_EMAIL || '').trim();
+// Default is the address the Privacy Policy and Terms publish. Set REACT_APP_SUPPORT_EMAIL to override.
+const SUPPORT_EMAIL = (process.env.REACT_APP_SUPPORT_EMAIL || 'support@campuscash.in').trim();
 const HAS_SUPPORT_EMAIL = /^[^\s@?&]+@[^\s@?&]+\.[^\s@?&]+$/.test(SUPPORT_EMAIL);
 const COPYRIGHT_YEAR = Math.max(2026, new Date().getFullYear());
 const ASCI_URL = 'https://www.ascionline.in/social/wp-content/uploads/2025/04/ASCI-Influencer-Guidelines.pdf';
@@ -27,6 +27,7 @@ const ROLE_LINKS = {
   ],
   college: [['/college', 'Admission Posts'], ['/college/new', 'Create Post'], ['/college/leads', 'Student Leads']],
   brand: [['/brand', 'My Campaigns'], ['/brand/new', 'Create Campaign'], ['/brand/applicants', 'Creator Applicants']],
+  agent: [['/agent', 'Agent Dashboard']],
   admin: [
     ['/admin', 'Admin Overview'], ['/admin/users', 'Users & Verification'],
     ['/admin/listings', 'Posts & Campaigns'], ['/admin/system', 'System & Server'],
@@ -58,33 +59,9 @@ const INFO = {
       'Only verified colleges carry the Verified college badge. Confirm fees and terms with the college before paying.',
     ],
   },
-  terms: {
-    title: 'Terms',
-    intro: 'Full Terms of Use are not published yet. This is how the service currently works.',
-    points: [
-      'Accounts are for students, colleges or brands, and each type has its own features.',
-      'Colleges set admission fees, eligibility and benefit terms. Brands set campaign briefs and payouts.',
-      'An approved submission records the campaign payout in the student’s wallet.',
-      'Bank and UPI withdrawals are not available yet.',
-    ],
-  },
-  privacy: {
-    title: 'Privacy Policy',
-    intro: 'The full Privacy Policy is not published yet. This is how the app currently handles data.',
-    points: [
-      'Accounts store your name, email, optional mobile number, a hashed password and your profile details.',
-      'A college you apply to sees your name, email, mobile number, city, education and message.',
-      'A brand you apply to sees your name, city, social handles, follower count, pitch and submitted content link.',
-      'Admission posts and campaigns, including college and brand names, are publicly accessible.',
-      'CampusCash administrators can see account contact details, edit accounts and listings, and suspend accounts.',
-      'Your browser stores a sign-in token and your theme choice.',
-      'Fonts load from Google Fonts, so Google receives standard request data such as your IP address.',
-      'The app does not yet let you edit your profile or delete your account.',
-    ],
-  },
 };
 
-const BOTTOM_LINKS = [['terms', 'Terms'], ['privacy', 'Privacy Policy'], ['asci', 'ASCI Guidelines']];
+const LEGAL_LINKS = [['/terms', 'Terms'], ['/privacy', 'Privacy Policy']];
 
 // Footer links sit at the bottom of the page, and a link to the current path would not scroll by itself.
 const toTop = () => window.scrollTo(0, 0);
@@ -137,7 +114,10 @@ export default function Footer() {
         </div>
         <div className="footer-bottom">
           <p>© {COPYRIGHT_YEAR} CampusCash. All rights reserved.</p>
-          <ul aria-label="Legal">{BOTTOM_LINKS.map(([key, label]) => infoButton(key, label))}</ul>
+          <ul aria-label="Legal">
+            <RouteLinks links={LEGAL_LINKS} />
+            {infoButton('asci', 'ASCI Guidelines')}
+          </ul>
         </div>
       </footer>
       {info && (

@@ -1,14 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeIndianRupee, Building2, Check, Clapperboard, GraduationCap, Megaphone, TrendingUp } from 'lucide-react';
+import { BadgeIndianRupee, Building2, Check, Clapperboard, GraduationCap, Megaphone, TrendingUp, UserPlus } from 'lucide-react';
 import Footer from '../components/Footer';
+import DownloadApp from '../components/DownloadApp';
+import StickyMobileCta from '../components/StickyMobileCta';
 import { HomeBrand, ThemeToggle } from '../components/Layout';
-import { Badge, Button, EmptyState, ErrorState, Facts, Field, Options, Segmented, Stub } from '../components/ui';
+import { Badge, Button, EmptyState, ErrorState, Facts, Field, Options, Segmented, SkeletonCard, Stub } from '../components/ui';
+import { useAuth } from '../context/AuthContext';
+import usePageMeta from '../hooks/usePageMeta';
 import { api } from '../services/api';
-import { CITIES, count, formatDate, inr } from '../utils';
+import { CITIES, count, formatDate, inr, isNativeApp } from '../utils';
 
 // Keep in step with <title> in public/index.html.
 const TITLE = 'College Admissions & Creator Campaigns in UP | CampusCash';
+const DESCRIPTION = 'Browse open college admissions with listed ₹ student benefits and paid UGC creator campaigns from brands in Kanpur, Lucknow, Agra and across Uttar Pradesh. Free for students.';
 const PAGE_SIZE = 6;
 // A sleeping host can outlast one request timeout, so keep trying for about a minute.
 const MAX_RETRIES = 3;
@@ -21,10 +26,13 @@ const PROMISES = [
   'The amount and terms are saved with your application',
 ];
 
-const PILLARS = [
-  [BadgeIndianRupee, 'Get Benefits', 'College admission openings with transparent ₹ student benefits. Verified colleges carry a badge.'],
-  [Clapperboard, 'Earn', 'Paid UGC, Reels and Shorts campaigns for brands, each with a required paid-collaboration disclosure.'],
-  [TrendingUp, 'Grow', 'Track applications and submissions in your student account, and ₹ earnings in your Student Wallet.'],
+const STEPS = [
+  [BadgeIndianRupee, 'Get Benefits', 'Find admission openings with the student benefit stated in ₹.',
+    'Every opening shows its fee, seats, last date and benefit terms before you apply. Verified colleges carry a badge.'],
+  [Clapperboard, 'Earn', 'Apply to paid creator campaigns from brands.',
+    'Campaigns cover UGC, Reels and Shorts. Each states its ₹ payout and carries the required paid-collaboration disclosure.'],
+  [TrendingUp, 'Grow', 'Track applications and ₹ earnings in one place.',
+    'Follow admission status and content approvals in your student account. Approved payouts appear in your Student Wallet.'],
 ];
 
 const ROLES = [
@@ -42,6 +50,11 @@ const ROLES = [
     'Post campaigns with a brief, deadline and ₹ payout',
     'Select student creators',
     'Approve content or request changes',
+  ]],
+  ['agent', UserPlus, 'Agents', 'Register as an agent', [
+    'Onboard colleges and brands onto CampusCash',
+    'Track the accounts you have referred',
+    'Work from one agent dashboard',
   ]],
 ];
 
@@ -149,14 +162,7 @@ function OpportunityCard({ card }) {
   );
 }
 
-const Skeletons = () => (
-  <div className="grid" aria-hidden="true">
-    {[1, 2, 3].map((n) => <div key={n} className="card skeleton"><span /><span /><span /><span /></div>)}
-  </div>
-);
-
-function LiveOpportunities() {
-  const lists = { admissions: useListing(TABS.admissions), campaigns: useListing(TABS.campaigns) };
+function LiveOpportunities({ lists }) {
   const [tab, setTab] = useState('admissions');
   const [query, setQuery] = useState('');
   const [city, setCity] = useState('');
@@ -214,7 +220,7 @@ function LiveOpportunities() {
     );
   } else if (!items) {
     status = slow ? 'The server is waking up. This can take about a minute…' : `Loading live ${noun}…`;
-    results = <Skeletons />;
+    results = <SkeletonCard count={3} label={`Loading live ${noun}`} />;
   } else if (!items.length) {
     results = (
       <EmptyState title={`No open ${noun} right now`}>
@@ -262,14 +268,76 @@ function LiveOpportunities() {
   );
 }
 
+function TrustStrip({ lists }) {
+  const open = (list) => (list.items ? count(list.items.length) : '…');
+  const best = lists.admissions.items?.length ? inr(Math.max(...lists.admissions.items.map((p) => p.benefit_amount))) : '…';
+  const items = [
+    [open(lists.admissions), 'open admissions'],
+    [open(lists.campaigns), 'paid campaigns'],
+    [best, 'highest listed benefit'],
+    ['#Ad', 'disclosure on paid campaigns'],
+  ];
+  return (
+    <section className="trust" aria-label="CampusCash at a glance">
+      <dl>
+        {items.map(([value, label]) => (
+          <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function HowItWorks() {
+  const [active, setActive] = useState(0);
+  const [Icon, , lead, detail] = STEPS[active];
+  const onKey = (event) => {
+    const move = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!move) return;
+    event.preventDefault();
+    const next = (active + move + STEPS.length) % STEPS.length;
+    setActive(next);
+    document.getElementById(`step-tab-${next}`).focus();
+  };
+  return (
+    <section className="band how" aria-labelledby="how-title">
+      <h2 id="how-title">How CampusCash works</h2>
+      <div className="steps" role="tablist" aria-label="How CampusCash works" onKeyDown={onKey}>
+        {STEPS.map(([StepIcon, title], index) => (
+          <button
+            key={title}
+            id={`step-tab-${index}`}
+            type="button"
+            role="tab"
+            aria-selected={index === active}
+            aria-controls="step-panel"
+            tabIndex={index === active ? 0 : -1}
+            onClick={() => setActive(index)}
+          >
+            <StepIcon size={20} aria-hidden="true" />
+            <span>{title}</span>
+          </button>
+        ))}
+      </div>
+      <div id="step-panel" role="tabpanel" className="step-panel">
+        <Icon size={28} aria-hidden="true" />
+        <div>
+          <h3>{lead}</h3>
+          <p className="muted">{detail}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export default function Landing() {
-  useEffect(() => {
-    document.title = TITLE;
-    window.scrollTo(0, 0);
-  }, []);
+  const lists = { admissions: useListing(TABS.admissions), campaigns: useListing(TABS.campaigns) };
+  const { user } = useAuth();
+  usePageMeta({ title: TITLE, description: DESCRIPTION });
+  useEffect(() => { window.scrollTo(0, 0); }, []);
 
   return (
-    <div className="landing">
+    <div className={`landing${user || isNativeApp ? '' : ' with-cta'}`}>
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="landing-header">
         <HomeBrand />
@@ -283,11 +351,12 @@ export default function Landing() {
       <main id="main" tabIndex={-1}>
         <section className="hero">
           <div className="hero-copy">
+            <p className="hero-badge">India's Student Opportunity &amp; Creator Network</p>
             <h1>Your Admission. <br />Your Benefit.</h1>
             <p>Get Benefits • Earn • Grow — Connecting Students, Colleges &amp; Brands across India</p>
             <div className="actions">
-              <Link className="btn btn-primary" to="/register?role=student">Join as Student</Link>
-              <Link className="btn btn-secondary" to="/register?role=college">Partner as College / Brand</Link>
+              <Link className="btn btn-primary" to="/register?role=student">Join Free</Link>
+              <a className="btn btn-secondary" href="#opportunities">Explore Opportunities</a>
             </div>
           </div>
           <aside className="ticket" aria-labelledby="ticket-title">
@@ -299,21 +368,17 @@ export default function Landing() {
           </aside>
         </section>
 
-        <LiveOpportunities />
+        <TrustStrip lists={lists} />
 
-        <section className="band pillars" aria-label="Get Benefits, Earn, Grow">
-          {PILLARS.map(([Icon, title, text]) => (
-            <div key={title}>
-              <Icon size={28} aria-hidden="true" />
-              <h2>{title}</h2>
-              <p className="muted">{text}</p>
-            </div>
-          ))}
-        </section>
+        <HowItWorks />
+
+        <LiveOpportunities lists={lists} />
+
+        <DownloadApp />
 
         <section className="band" aria-labelledby="roles-title">
-          <h2 id="roles-title">For students, colleges and brands</h2>
-          <div className="columns">
+          <h2 id="roles-title">Built for students, colleges, brands and agents</h2>
+          <div className="columns roles">
             {ROLES.map(([role, Icon, title, action, abilities]) => (
               <article key={role} className="card role">
                 <h3><Icon size={22} aria-hidden="true" />{title}</h3>
@@ -326,6 +391,7 @@ export default function Landing() {
       </main>
 
       <Footer />
+      <StickyMobileCta />
     </div>
   );
 }

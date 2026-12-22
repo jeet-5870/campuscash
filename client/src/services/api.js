@@ -40,6 +40,25 @@ export class ApiError extends Error {
   }
 }
 
+const DEFAULT_MAINTENANCE = "CampusCash is undergoing scheduled maintenance. We'll be back shortly.";
+let maintenance = process.env.REACT_APP_MAINTENANCE === 'true' ? { message: DEFAULT_MAINTENANCE } : null;
+const maintenanceListeners = new Set();
+
+// Set by a 503 { maintenance: true } reply, or at build time by REACT_APP_MAINTENANCE. Cleared by a page reload.
+export const maintenanceStore = {
+  get: () => maintenance,
+  subscribe(listener) {
+    maintenanceListeners.add(listener);
+    return () => maintenanceListeners.delete(listener);
+  },
+  set(message) {
+    const next = message || DEFAULT_MAINTENANCE;
+    if (maintenance?.message === next) return;
+    maintenance = { message: next };
+    maintenanceListeners.forEach((listener) => listener());
+  },
+};
+
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (handler) => { onUnauthorized = handler; };
 
@@ -62,9 +81,12 @@ async function request(method, path, { body, signal, auth = true } = {}) {
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
+      if (response.status === 503 && data?.maintenance === true) maintenanceStore.set(data.error);
       // Ignore a late 401 that belongs to a token we have already replaced.
       if (response.status === 401 && token && token === tokenStore.get()) onUnauthorized();
-      throw new ApiError(data?.error || `Request failed (${response.status})`, response.status, data?.fields);
+      const failure = new ApiError(data?.error || `Request failed (${response.status})`, response.status, data?.fields);
+      failure.needsVerification = data?.needsVerification === true;
+      throw failure;
     }
     if (!data) throw new ApiError('The server sent an unreadable response.', response.status);
     return data;

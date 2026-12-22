@@ -2,18 +2,19 @@
 -- Dates are relative to the day of seeding so listings never start out expired.
 BEGIN TRANSACTION;
 
-INSERT INTO users (id, name, email, phone, password_hash, role) VALUES
-  (1,  'Aman Verma',       'student@campuscash.test',          '9000000001', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'student'),
-  (2,  'Priya Singh',      'priya@campuscash.test',            '9000000002', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'student'),
-  (3,  'Mohd Faizan',      'faizan@campuscash.test',           '9000000003', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'student'),
-  (4,  'Dr. Neha Mishra',  'college@campuscash.test',          '9000000004', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'college'),
-  (5,  'Rakesh Tiwari',    'lucknow.college@campuscash.test',  '9000000005', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'college'),
-  (6,  'Sunita Agarwal',   'agra.college@campuscash.test',     '9000000006', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'college'),
-  (7,  'Karan Mehrotra',   'brand@campuscash.test',            '9000000007', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand'),
-  (8,  'Ananya Saxena',    'studynest@campuscash.test',        '9000000008', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand'),
-  (9,  'Imran Qureshi',    'petha.co@campuscash.test',         '9000000009', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand'),
+INSERT INTO users (id, name, email, phone, password_hash, role, email_verified) VALUES
+  (1,  'Aman Verma',       'student@campuscash.test',          '9000000001', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'student', TRUE),
+  (2,  'Priya Singh',      'priya@campuscash.test',            '9000000002', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'student', TRUE),
+  (3,  'Mohd Faizan',      'faizan@campuscash.test',           '9000000003', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'student', TRUE),
+  (4,  'Dr. Neha Mishra',  'college@campuscash.test',          '9000000004', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'college', TRUE),
+  (5,  'Rakesh Tiwari',    'lucknow.college@campuscash.test',  '9000000005', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'college', TRUE),
+  (6,  'Sunita Agarwal',   'agra.college@campuscash.test',     '9000000006', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'college', TRUE),
+  (7,  'Karan Mehrotra',   'brand@campuscash.test',            '9000000007', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand', TRUE),
+  (8,  'Ananya Saxena',    'studynest@campuscash.test',        '9000000008', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand', TRUE),
+  (9,  'Imran Qureshi',    'petha.co@campuscash.test',         '9000000009', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'brand', TRUE),
   -- Local and demo use only: the API refuses this password when NODE_ENV=production.
-  (10, 'CampusCash Admin', 'admin@campuscash.test',            NULL,         '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'admin')
+  (10, 'CampusCash Admin', 'admin@campuscash.test',            NULL,         '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'admin', TRUE),
+  (11, 'Rohit Dubey',      'agent@campuscash.test',            '9000000011', '$2b$10$vYs9/S0RYWOb4XH.BD.MJO8LlfySC7jCOo0BuCbPJphWnrbyKhbeG', 'agent', TRUE)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO student_profiles (user_id, city, education_level, instagram_handle, youtube_channel, followers_count) VALUES
@@ -26,6 +27,10 @@ INSERT INTO college_profiles (user_id, college_name, city, address, website, ver
   (4, 'Gangetic Institute of Pharmacy',            'Kanpur',  'Kalyanpur, GT Road, Kanpur',     'https://gip.example.com', 1),
   (5, 'Awadh College of Management & Technology',  'Lucknow', 'Gomti Nagar, Lucknow',           'https://acmt.example.com', 1),
   (6, 'Taj City Polytechnic',                      'Agra',    'Sikandra, Mathura Road, Agra',   'https://tcp.example.com', 1)
+ON CONFLICT DO NOTHING;
+
+INSERT INTO agent_profiles (user_id, city, referral_code, verified) VALUES
+  (11, 'Kanpur', 'CC-AGENT-01', 1)
 ON CONFLICT DO NOTHING;
 
 INSERT INTO brand_profiles (user_id, company_name, industry, city, website, verified) VALUES

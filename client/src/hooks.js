@@ -23,6 +23,17 @@ export function useApi(path) {
   return { ...state, reload };
 }
 
+// Counts down in seconds. Used to match the server's one-email-a-minute limit.
+export function useCooldown(initial = 0) {
+  const [remaining, setRemaining] = useState(initial);
+  useEffect(() => {
+    if (remaining <= 0) return undefined;
+    const timer = setTimeout(() => setRemaining((seconds) => seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [remaining]);
+  return [remaining, setRemaining];
+}
+
 export function useDebounced(value, delay = 300) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
@@ -94,5 +105,9 @@ export function useForm(initial, rules, onSubmit) {
     });
   };
 
-  return { values, bind, bindCheck, submit, pending, error };
+  // Field errors also raise the banner, which goes away once every field is fixed.
+  const hasFieldErrors = Object.values(errors).some(Boolean);
+  const summary = error || (hasFieldErrors ? { message: 'Check the highlighted fields.', fields: errors } : null);
+
+  return { values, bind, bindCheck, submit, pending, error: summary };
 }

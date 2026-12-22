@@ -16,9 +16,23 @@ app.use(cors({ origin: (process.env.CLIENT_ORIGIN || 'http://localhost:3000').sp
 app.use(express.json({ limit: '50kb' }));
 app.use(logger.access);
 
+// Read per request so the flag can be flipped by restarting with a new env value, and tests can toggle it.
+const maintenance = () => process.env.MAINTENANCE_MODE === 'true';
+const maintenanceMessage = () => process.env.MAINTENANCE_MESSAGE
+  || "CampusCash is undergoing scheduled maintenance. We'll be back shortly.";
+
+// Stays HTTP 200 in maintenance so the host's health check does not restart a healthy instance.
 app.get('/api/health', async (req, res) => {
   await db.get('SELECT 1');
-  res.json({ status: 'ok' });
+  res.json(maintenance() ? { status: 'maintenance', maintenance: true, message: maintenanceMessage() } : { status: 'ok' });
+});
+
+// Admins keep login, session restore and /api/admin/* so they can reach /admin and inspect the system.
+const MAINTENANCE_OPEN = /^\/(auth\/(login|me)|admin(\/.*)?)$/;
+app.use('/api', (req, res, next) => {
+  if (!maintenance() || req.path === '/health' || MAINTENANCE_OPEN.test(req.path)) return next();
+  res.setHeader('Retry-After', '300');
+  return res.status(503).json({ error: maintenanceMessage(), maintenance: true });
 });
 const APK_SOURCE = 'https://github.com/jeet-5870/campuscash/releases/latest/download/CampusCash.apk';
 const RELEASE_API = '/repos/jeet-5870/campuscash/releases/latest';
@@ -91,6 +105,7 @@ app.use('/api/admissions', require('./routes/admissions'));
 app.use('/api/campaigns', require('./routes/campaigns'));
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/notifications', require('./routes/notifications'));
+app.use('/api/agent', require('./routes/agent'));
 app.use('/api/admin', require('./routes/admin'));
 
 app.use((req, res) => res.status(404).json({ error: 'Route not found' }));

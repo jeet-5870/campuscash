@@ -21,6 +21,7 @@ const USER_EDITS = { name: v.text(100, 2), phone: v.optional(v.phone), is_active
 const VERIFY_SQL = {
   colleges: 'UPDATE college_profiles SET verified = ? WHERE user_id = ?',
   brands: 'UPDATE brand_profiles SET verified = ? WHERE user_id = ?',
+  agents: 'UPDATE agent_profiles SET verified = ? WHERE user_id = ?',
 };
 
 const POST_SELECT = `SELECT p.*, c.college_name, c.city, u.is_active AS owner_active
@@ -60,6 +61,8 @@ router.get('/overview', async (req, res) => {
        (SELECT COUNT(*) FROM college_profiles WHERE verified = 0) AS colleges_pending,
        (SELECT COUNT(*) FROM brand_profiles WHERE verified = 1) AS brands_verified,
        (SELECT COUNT(*) FROM brand_profiles WHERE verified = 0) AS brands_pending,
+       (SELECT COUNT(*) FROM agent_profiles WHERE verified = 1) AS agents_verified,
+       (SELECT COUNT(*) FROM agent_profiles WHERE verified = 0) AS agents_pending,
        (SELECT COUNT(*) FROM admission_posts p JOIN users u ON u.id = p.college_id
         WHERE p.status = 'Open' AND p.last_date >= ?1 AND u.is_active = 1) AS open_posts,
        (SELECT COUNT(*) FROM campaigns c JOIN users u ON u.id = c.brand_id
@@ -105,12 +108,13 @@ router.get('/accounts', async (req, res) => {
   const accounts = await db.all(
     `SELECT u.id, u.name, u.email, u.phone, u.role, u.is_active, u.created_at,
             COALESCE(c.college_name, b.company_name) AS organisation,
-            COALESCE(c.city, b.city, s.city) AS city,
-            COALESCE(c.verified, b.verified) AS verified
+            COALESCE(c.city, b.city, s.city, a.city) AS city,
+            COALESCE(c.verified, b.verified, a.verified) AS verified
      FROM users u
      LEFT JOIN student_profiles s ON s.user_id = u.id
      LEFT JOIN college_profiles c ON c.user_id = u.id
      LEFT JOIN brand_profiles b ON b.user_id = u.id
+     LEFT JOIN agent_profiles a ON a.user_id = u.id
      WHERE u.role != 'admin' ORDER BY u.id DESC`,
   );
   res.json({ accounts });

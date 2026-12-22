@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Async, Badge, EmptyState, Facts, PageHeader, Segmented, Stub } from '../../components/ui';
+import { Async, Badge, EmptyState, Facts, PageHeader, Segmented, SkeletonCard, Stub } from '../../components/ui';
 import { useApi } from '../../hooks';
 import { applicationState, formatDate, inr } from '../../utils';
 
@@ -49,7 +49,7 @@ const VIEWS = {
 function List({ view }) {
   const resource = useApi(view.path);
   return (
-    <Async resources={[resource]}>
+    <Async resources={[resource]} skeleton={<SkeletonCard count={3} />}>
       {({ applications }) => (applications.length ? (
         <div className="grid">{applications.map((a) => <view.Item key={a.id} application={a} />)}</div>
       ) : (
@@ -65,7 +65,7 @@ export default function Applications() {
   const [tab, setTab] = useState('admissions');
   return (
     <>
-      <PageHeader title="My applications" />
+      <PageHeader title="My applications" meta="Track your college admission and creator campaign applications and their status." />
       <Segmented
         label="Application type"
         options={[['admissions', 'Admissions'], ['campaigns', 'Campaigns']]}

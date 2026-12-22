@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Async, Badge, EmptyState, Facts, Notice, PageHeader, Stub } from '../../components/ui';
+import { Async, Badge, EmptyState, Facts, Notice, PageHeader, SkeletonCard, Stub } from '../../components/ui';
 import { useApi } from '../../hooks';
 import { formatDate, postState } from '../../utils';
 
@@ -10,11 +10,11 @@ export default function Campaigns() {
 
   return (
     <>
-      <PageHeader title="Your campaigns">
+      <PageHeader title="Your campaigns" meta="Your CampusCash creator campaigns, their payouts, deadlines and how many students have applied.">
         <Link className="btn btn-primary" to="/brand/new">Create campaign</Link>
       </PageHeader>
       <Notice message={notice} />
-      <Async resources={[campaigns, applications]}>
+      <Async resources={[campaigns, applications]} skeleton={<SkeletonCard count={3} />}>
         {({ campaigns: list }, { applications: all }) => (list.length ? (
           <div className="grid">
             {list.map((campaign) => {

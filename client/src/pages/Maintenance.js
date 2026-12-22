@@ -1,12 +1,19 @@
-export default function Maintenance() {
+import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { RefreshCw, Wrench } from 'lucide-react';
+
+export default function Maintenance({ message }) {
+  useEffect(() => { document.title = 'Maintenance | CampusCash'; }, []);
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-neutral-950 text-neutral-100 px-4 text-center">
-      <h1 className="text-3xl font-semibold tracking-tight mb-2">
-        CampusCash is under maintenance
-      </h1>
-      <p className="text-neutral-400 max-w-md">
-        We are upgrading our servers to serve you better. We will be back online shortly.
-      </p>
-    </div>
+    <main className="maintenance">
+      <span className="brand"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></span>
+      <span className="maintenance-icon"><Wrench size={32} aria-hidden="true" /></span>
+      <h1>We&rsquo;re under maintenance</h1>
+      <p role="status">{message}</p>
+      <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
+        <RefreshCw size={18} aria-hidden="true" />Check Again
+      </button>
+      <Link className="maintenance-admin" to="/login">Admin Login</Link>
+    </main>
   );
 }

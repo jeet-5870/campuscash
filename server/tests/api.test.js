@@ -25,6 +25,7 @@ const jwt = require('jsonwebtoken');
 const app = require('../server');
 const db = require('../db');
 const logger = require('../utils/logger');
+const mailer = require('../utils/mailer');
 const { ensureAdmin } = require('../middleware/auth');
 
 const PASSWORD = 'Campus@123';
@@ -38,6 +39,7 @@ const ACCOUNTS = {
   brand: 'brand@campuscash.test',
   otherBrand: 'studynest@campuscash.test',
   admin: 'admin@campuscash.test',
+  agent: 'agent@campuscash.test',
 };
 const tokens = {};
 
@@ -62,6 +64,24 @@ async function call(status, method, url, options) {
   const res = await send(method, url, options);
   assert.equal(res.status, status, `${method.toUpperCase()} ${url} returned ${res.status}: ${JSON.stringify(res.body)}`);
   return res.body;
+}
+
+// Mail is sent after the response, so wait for it to land in the in-memory mailbox.
+async function mailTo(email, after = 0) {
+  for (let i = 0; i < 100; i += 1) {
+    const found = mailer.outbox.slice(after).filter((mail) => mail.to === email.trim().toLowerCase()).pop();
+    if (found) return found;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error(`No email arrived for ${email}`);
+}
+const tokenIn = (mail) => new URL(mail.link).searchParams.get('token');
+const verifyToken = (token) => call(200, 'post', '/api/auth/verify-email', { body: { token } });
+// Registers, then follows the emailed link. Returns { token, user, profile } like a login.
+async function signUp(body) {
+  const mark = mailer.outbox.length;
+  await call(201, 'post', '/api/auth/register', { body });
+  return verifyToken(tokenIn(await mailTo(body.email, mark)));
 }
 
 const total = async (sql, params) => (await db.get(sql, params)).total;
@@ -103,20 +123,26 @@ describe('auth', () => {
   };
 
   for (const [role, profile] of Object.entries(profiles)) {
-    it(`registers and logs in a ${role}`, async () => {
+    it(`registers a ${role}, then signs in after verifying the email`, async () => {
       const email = `new.${role}@example.com`;
       const body = { role, name: 'New User', email, password: 'Secret@123', ...profile };
       const registered = await call(201, 'post', '/api/auth/register', { body });
-      assert.equal(registered.user.role, role);
-      assert.equal(registered.user.password_hash, undefined);
-      if (role !== 'student') assert.equal(registered.profile.verified, 0, 'accounts cannot verify themselves');
+      assert.deepEqual(registered, { message: 'Verification link sent to your email.' });
 
-      const { password_hash: hash } = await db.get('SELECT password_hash FROM users WHERE email = ?', [email]);
+      const { password_hash: hash, email_verified: verified } = await db.get('SELECT password_hash, email_verified FROM users WHERE email = ?', [email]);
       assert.match(hash, /^\$2[aby]\$/);
+      assert.equal(verified, false);
+      const login = { email: email.toUpperCase(), password: body.password };
+      assert.deepEqual(await call(403, 'post', '/api/auth/login', { body: login }), {
+        error: 'Please verify your email before logging in.', needsVerification: true,
+      });
 
-      const login = await call(200, 'post', '/api/auth/login', { body: { email: email.toUpperCase(), password: body.password } });
-      const me = await call(200, 'get', '/api/auth/me', { token: login.token });
-      assert.equal(me.user.email, email);
+      const session = await verifyToken(tokenIn(await mailTo(email)));
+      assert.equal(session.user.role, role);
+      assert.equal(session.user.password_hash, undefined);
+      if (role !== 'student') assert.equal(session.profile.verified, 0, 'accounts cannot verify themselves');
+      assert.equal((await call(200, 'post', '/api/auth/login', { body: login })).user.email, email);
+      assert.equal((await call(200, 'get', '/api/auth/me', { token: session.token })).user.email, email);
     });
   }
 
@@ -384,7 +410,7 @@ describe('edge cases and security', () => {
     const body = {
       role: 'student', name: INJECTION, email: 'literal@example.com', password: PASSWORD, city: 'Agra',
     };
-    const { user, token } = await call(201, 'post', '/api/auth/register', { body });
+    const { user, token } = await signUp(body);
     assert.equal(user.name, INJECTION);
     const { application } = await call(201, 'post', '/api/admissions/1/apply', { token, body: { message: INJECTION } });
     assert.equal(application.message, INJECTION);
@@ -412,7 +438,7 @@ describe('admin', () => {
     for (const [method, url] of routes) {
       const body = method === 'patch' ? {} : undefined;
       await call(401, method, `/api/admin${url}`, { body });
-      for (const as of ['student', 'college', 'brand']) await call(403, method, `/api/admin${url}`, { as, body });
+      for (const as of ['student', 'college', 'brand', 'agent']) await call(403, method, `/api/admin${url}`, { as, body });
     }
   });
 
@@ -580,7 +606,7 @@ describe('logging', () => {
   it('logs suspended-account blocks at login and on an existing token', async () => {
     const email = `logs-${Date.now()}@campuscash.test`;
     const input = { role: 'student', name: 'Log Tester', email, password: PASSWORD, city: 'Kanpur' };
-    const { token, user } = await call(201, 'post', '/api/auth/register', { body: input });
+    const { token, user } = await signUp(input);
     await find('auth', `"email":"${email}"`);
     await patch(200, `/users/${user.id}`, { is_active: 0 });
     await login(403, email);
@@ -660,9 +686,7 @@ describe('logging', () => {
 describe('notifications', () => {
   const join = async (city = 'Kanpur') => {
     const email = `n-${crypto.randomUUID()}@campuscash.test`;
-    const { token, user } = await call(201, 'post', '/api/auth/register', {
-      body: { role: 'student', name: 'Notice Tester', email, password: PASSWORD, city },
-    });
+    const { token, user } = await signUp({ role: 'student', name: 'Notice Tester', email, password: PASSWORD, city });
     return { token, id: user.id };
   };
   const inbox = (token) => call(200, 'get', '/api/notifications', { token });
@@ -790,8 +814,8 @@ describe('notifications', () => {
 });
 
 describe('concurrent writes', () => {
-  const join = async () => (await call(201, 'post', '/api/auth/register', {
-    body: { role: 'student', name: 'Racer', email: `r-${crypto.randomUUID()}@campuscash.test`, password: PASSWORD, city: 'Agra' },
+  const join = async () => (await signUp({
+    role: 'student', name: 'Racer', email: `r-${crypto.randomUUID()}@campuscash.test`, password: PASSWORD, city: 'Agra',
   })).token;
 
   it('admits only as many students as there are seats when decisions arrive together', async () => {
@@ -975,5 +999,435 @@ describe('apk download from a private repository', () => {
     assert.equal((await fetch(url)).status, 200);
     assert.equal(seen.length, 1);
     assert.equal(seen[0].authorization, undefined);
+  });
+});
+
+describe('maintenance mode', () => {
+  const MESSAGE = "CampusCash is undergoing scheduled maintenance. We'll be back shortly.";
+  const on = (message) => {
+    process.env.MAINTENANCE_MODE = 'true';
+    if (message) process.env.MAINTENANCE_MESSAGE = message;
+  };
+  beforeEach(() => { delete process.env.MAINTENANCE_MODE; delete process.env.MAINTENANCE_MESSAGE; });
+  after(() => { delete process.env.MAINTENANCE_MODE; delete process.env.MAINTENANCE_MESSAGE; });
+
+  it('changes nothing when the flag is off or not exactly "true"', async () => {
+    assert.deepEqual(await call(200, 'get', '/api/health'), { status: 'ok' });
+    process.env.MAINTENANCE_MODE = 'TRUE';
+    assert.deepEqual(await call(200, 'get', '/api/health'), { status: 'ok' });
+    await call(200, 'get', '/api/admissions');
+  });
+
+  it('reports maintenance on /api/health with HTTP 200 and the default or custom message', async () => {
+    on();
+    assert.deepEqual(await call(200, 'get', '/api/health'), { status: 'maintenance', maintenance: true, message: MESSAGE });
+    on('Back at 6 pm IST.');
+    assert.equal((await call(200, 'get', '/api/health')).message, 'Back at 6 pm IST.');
+  });
+
+  it('answers every other API route with 503 and the message', async () => {
+    on('Back at 6 pm IST.');
+    const expected = { error: 'Back at 6 pm IST.', maintenance: true };
+    assert.deepEqual(await call(503, 'get', '/api/admissions'), expected);
+    assert.deepEqual(await call(503, 'get', '/api/campaigns', { as: 'student' }), expected);
+    assert.deepEqual(await call(503, 'get', '/api/wallet', { as: 'student' }), expected);
+    assert.deepEqual(await call(503, 'get', '/api/agent/overview', { as: 'agent' }), expected);
+    assert.deepEqual(await call(503, 'post', '/api/auth/register', { body: { role: 'student' } }), expected);
+    const web = require('node:http').createServer(app);
+    await new Promise((resolve) => web.listen(0, '127.0.0.1', resolve));
+    try {
+      const res = await fetch(`http://127.0.0.1:${web.address().port}/api/admissions`);
+      assert.equal(res.headers.get('retry-after'), '300');
+    } finally {
+      web.close();
+    }
+  });
+
+  it('keeps login, session restore and admin routes working', async () => {
+    on();
+    const admin = await call(200, 'post', '/api/auth/login', { body: { email: ACCOUNTS.admin, password: PASSWORD } });
+    assert.equal(admin.user.role, 'admin');
+    assert.equal((await call(200, 'get', '/api/auth/me', { token: admin.token })).user.role, 'admin');
+    await call(200, 'get', '/api/admin/overview', { token: admin.token });
+    await call(200, 'patch', '/api/admin/colleges/4/verify', { token: admin.token, body: { verified: 1 } });
+    await call(401, 'post', '/api/auth/login', { body: { email: ACCOUNTS.admin, password: 'wrong-password' } });
+  });
+
+  it('still refuses non-admins on admin routes and lets them sign in to see the notice', async () => {
+    on();
+    await call(401, 'get', '/api/admin/overview');
+    await call(403, 'get', '/api/admin/overview', { as: 'student' });
+    const student = await call(200, 'post', '/api/auth/login', { body: { email: ACCOUNTS.student, password: PASSWORD } });
+    assert.equal((await call(200, 'get', '/api/auth/me', { token: student.token })).user.role, 'student');
+  });
+
+  it('does not match look-alike paths', async () => {
+    on();
+    await call(503, 'get', '/api/administrators');
+    await call(503, 'post', '/api/auth/login/extra', { body: {} });
+    await call(503, 'get', '/api/auth/me/extra');
+  });
+
+  it('serves normally again once the flag is removed', async () => {
+    on();
+    await call(503, 'get', '/api/admissions');
+    delete process.env.MAINTENANCE_MODE;
+    await call(200, 'get', '/api/admissions');
+  });
+});
+
+describe('agent role', () => {
+  const register = (status, changes) => {
+    const body = { name: 'Field Agent', email: `agent.${crypto.randomBytes(4).toString('hex')}@example.com`, password: 'Secret@123', ...changes };
+    return status === 201 ? signUp(body) : call(status, 'post', '/api/auth/register', { body });
+  };
+  const agentInput = (changes) => ({ role: 'agent', city: 'Kanpur', ...changes });
+  const studentInput = (changes) => ({ role: 'student', city: 'Agra', ...changes });
+  const referredBy = (id) => total('SELECT referred_by_agent_id AS total FROM users WHERE id = ?', [id]);
+  const onboard = (status, body, as = 'agent') => call(status, 'post', '/api/agent/onboard', {
+    as, body: { name: 'Onboarded Person', email: `onboard.${crypto.randomBytes(4).toString('hex')}@example.com`, password: 'Secret@123', ...body },
+  });
+
+  it('seeds a verified agent with the demo code', async () => {
+    const session = await call(200, 'post', '/api/auth/login', { body: { email: ACCOUNTS.agent, password: PASSWORD } });
+    assert.equal(session.user.role, 'agent');
+    assert.deepEqual([session.profile.referral_code, session.profile.verified, session.profile.city], ['CC-AGENT-01', 1, 'Kanpur']);
+  });
+
+  it('registers an unverified agent with a unique generated code', async () => {
+    const first = await register(201, agentInput());
+    const second = await register(201, agentInput({ state: 'Uttar Pradesh' }));
+    for (const { user, profile } of [first, second]) {
+      assert.equal(user.role, 'agent');
+      assert.equal(profile.verified, 0, 'agents cannot verify themselves');
+      assert.match(profile.referral_code, /^CC-[A-HJ-NP-Z2-9]{6}$/);
+      assert.equal(profile.state, 'Uttar Pradesh');
+    }
+    assert.notEqual(first.profile.referral_code, second.profile.referral_code);
+    assert.equal((await call(200, 'get', '/api/auth/me', { token: first.token })).profile.referral_code, first.profile.referral_code);
+  });
+
+  it('requires a city and rejects a referral code on an agent', async () => {
+    const users = await userCount();
+    assert.ok((await register(400, { role: 'agent' })).fields.city);
+    assert.ok((await register(400, agentInput({ referral_code: 'CC-AGENT-01' }))).fields.referral_code);
+    assert.equal(await userCount(), users);
+  });
+
+  it('links a new account to the agent whose code it used, ignoring case and spaces', async () => {
+    const { user } = await register(201, studentInput({ referral_code: ' cc-agent-01 ' }));
+    assert.equal(await referredBy(user.id), 11);
+    const plain = await register(201, studentInput());
+    assert.equal(await referredBy(plain.user.id), null);
+    const blank = await register(201, studentInput({ referral_code: '  ' }));
+    assert.equal(await referredBy(blank.user.id), null);
+  });
+
+  it('rejects an unknown or suspended agent code without creating the account', async () => {
+    const users = await userCount();
+    assert.equal((await register(400, studentInput({ referral_code: 'CC-NOPE-99' }))).fields.referral_code, 'This referral code is not valid');
+    assert.equal((await register(400, studentInput({ referral_code: "CC-AGENT-01' OR 1=1 --" }))).fields.referral_code, 'This referral code is not valid');
+    await call(200, 'patch', '/api/admin/users/11', { as: 'admin', body: { is_active: 0 } });
+    try {
+      assert.ok((await register(400, studentInput({ referral_code: 'CC-AGENT-01' }))).fields.referral_code);
+    } finally {
+      await call(200, 'patch', '/api/admin/users/11', { as: 'admin', body: { is_active: 1 } });
+    }
+    assert.equal(await userCount(), users);
+  });
+
+  it('summarises the agent with counts and a shareable link', async () => {
+    const before = (await call(200, 'get', '/api/agent/overview', { as: 'agent' })).counts;
+    await register(201, studentInput({ referral_code: 'CC-AGENT-01' }));
+    await register(201, { role: 'brand', company_name: 'Ref Brand', industry: 'Retail', referral_code: 'CC-AGENT-01' });
+    const { agent, counts, referral_url: url } = await call(200, 'get', '/api/agent/overview', { as: 'agent' });
+    assert.deepEqual([agent.referral_code, agent.verified], ['CC-AGENT-01', 1]);
+    assert.deepEqual([counts.students, counts.brands, counts.colleges], [before.students + 1, before.brands + 1, before.colleges]);
+    assert.match(url, /\/register\?ref=CC-AGENT-01$/);
+  });
+
+  it('lists only the agent\'s own referrals, with verification for colleges and brands', async () => {
+    const mine = await register(201, { role: 'college', college_name: 'Ref College', city: 'Agra', referral_code: 'CC-AGENT-01' });
+    const other = await register(201, agentInput());
+    const { referrals } = await call(200, 'get', '/api/agent/referrals', { as: 'agent' });
+    const college = referrals.find((row) => row.id === mine.user.id);
+    assert.deepEqual([college.role, college.organisation, college.city, college.verified], ['college', 'Ref College', 'Agra', 0]);
+    assert.ok(college.created_at && college.name);
+    assert.ok(referrals.every((row) => !('email' in row) && !('password_hash' in row)));
+    assert.equal(referrals.length, await total('SELECT COUNT(*) AS total FROM users WHERE referred_by_agent_id = 11'));
+    assert.deepEqual((await call(200, 'get', '/api/agent/referrals', { token: other.token })).referrals, []);
+  });
+
+  it('onboards a student, college and brand who can sign in once they verify their email', async () => {
+    const created = [
+      await onboard(201, { role: 'student', city: 'Lucknow', phone: '9111111111' }),
+      await onboard(201, { role: 'college', college_name: 'Onboarded College', city: 'Kanpur' }),
+      await onboard(201, { role: 'brand', company_name: 'Onboarded Brand', industry: 'Food' }),
+    ];
+    for (const { user } of created) {
+      assert.equal(await referredBy(user.id), 11);
+      assert.equal(user.password_hash, undefined);
+      const credentials = { email: user.email, password: 'Secret@123' };
+      assert.equal((await call(403, 'post', '/api/auth/login', { body: credentials })).needsVerification, true);
+      await verifyToken(tokenIn(await mailTo(user.email)));
+      const login = await call(200, 'post', '/api/auth/login', { body: credentials });
+      assert.equal(login.user.role, user.role);
+      if (user.role !== 'student') assert.equal(login.profile.verified, 0);
+    }
+    const { counts } = await call(200, 'get', '/api/agent/overview', { as: 'agent' });
+    assert.equal(counts.students, await total("SELECT COUNT(*) AS total FROM users WHERE referred_by_agent_id = 11 AND role = 'student'"));
+  });
+
+  it('validates onboarding input and refuses duplicates or other roles', async () => {
+    const users = await userCount();
+    for (const role of ['admin', 'agent', 'nobody', undefined]) assert.ok((await onboard(400, { role })).fields.role);
+    assert.ok((await onboard(400, { role: 'college' })).fields.college_name);
+    assert.ok((await onboard(400, { role: 'student', city: 'Agra', password: 'short' })).fields.password);
+    assert.ok((await onboard(400, { role: 'student', city: 'Agra', email: 'not-an-email' })).fields.email);
+    await onboard(409, { role: 'student', city: 'Agra', email: ACCOUNTS.student.toUpperCase() });
+    assert.equal(await userCount(), users);
+  });
+
+  it('rolls back the user when the profile insert fails', async () => {
+    const users = await userCount();
+    await db.exec('ALTER TABLE college_profiles ADD CONSTRAINT onboard_fail CHECK (false) NOT VALID');
+    try {
+      await onboard(500, { role: 'college', college_name: 'Doomed College', city: 'Agra' });
+    } finally {
+      await db.exec('ALTER TABLE college_profiles DROP CONSTRAINT onboard_fail');
+    }
+    assert.equal(await userCount(), users);
+  });
+
+  it('keeps agent routes to agents and agents out of other roles\' routes', async () => {
+    for (const [method, url] of [['get', '/overview'], ['get', '/referrals'], ['post', '/onboard']]) {
+      const body = method === 'post' ? {} : undefined;
+      await call(401, method, `/api/agent${url}`, { body });
+      for (const as of ['student', 'college', 'brand', 'admin']) await call(403, method, `/api/agent${url}`, { as, body });
+    }
+    await call(403, 'get', '/api/wallet', { as: 'agent' });
+    await call(403, 'post', '/api/admissions', { as: 'agent', body: postInput() });
+    await call(403, 'post', '/api/campaigns', { as: 'agent', body: campaignInput() });
+    await call(403, 'get', '/api/admin/accounts', { as: 'agent' });
+  });
+
+  it('lets an admin verify and unverify agents, and lists them with city and status', async () => {
+    const { user } = await register(201, agentInput({ city: 'Agra' }));
+    const find = async () => (await call(200, 'get', '/api/admin/accounts', { as: 'admin' })).accounts.find((a) => a.id === user.id);
+    assert.deepEqual([(await find()).role, (await find()).city, (await find()).verified], ['agent', 'Agra', 0]);
+    await call(200, 'patch', `/api/admin/agents/${user.id}/verify`, { as: 'admin', body: { verified: 1 } });
+    assert.equal((await find()).verified, 1);
+    assert.equal((await call(200, 'get', '/api/agent/overview', { token: tokens.agent })).agent.verified, 1);
+    await call(200, 'patch', `/api/admin/agents/${user.id}/verify`, { as: 'admin', body: { verified: 0 } });
+    assert.equal((await find()).verified, 0);
+    await call(400, 'patch', `/api/admin/agents/${user.id}/verify`, { as: 'admin', body: { verified: 2 } });
+    await call(404, 'patch', '/api/admin/agents/1/verify', { as: 'admin', body: { verified: 1 } });
+    const { overview } = await call(200, 'get', '/api/admin/overview', { as: 'admin' });
+    assert.equal(overview.agents_verified + overview.agents_pending, await total('SELECT COUNT(*) AS total FROM agent_profiles'));
+  });
+
+  it('suspends an agent like any other account', async () => {
+    const { user, token } = await register(201, agentInput());
+    await call(200, 'patch', `/api/admin/users/${user.id}`, { as: 'admin', body: { is_active: 0 } });
+    await call(403, 'get', '/api/agent/overview', { token });
+  });
+});
+
+describe('email verification and magic links', () => {
+  const newEmail = () => `v-${crypto.randomBytes(5).toString('hex')}@example.com`;
+  const input = (email, changes) => ({ role: 'student', name: 'Verify Me', email, password: 'Secret@123', city: 'Agra', ...changes });
+  const post = (status, url, body) => call(status, 'post', `/api/auth/${url}`, { body });
+  const tokenRow = (email, purpose) => db.get(
+    `SELECT t.* FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ? AND t.purpose = ? ORDER BY t.id DESC LIMIT 1`,
+    [email, purpose],
+  );
+  const ageTokens = (email, interval) => db.exec(
+    `UPDATE auth_tokens SET created_at = created_at - INTERVAL '${interval}' WHERE user_id = (SELECT id FROM users WHERE email = '${email}')`,
+  );
+  const mark = () => mailer.outbox.length;
+  const verified = async (changes) => {
+    const email = newEmail();
+    await signUp(input(email, changes));
+    return email;
+  };
+
+  it('lowercases and trims emails everywhere they are accepted', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(`  ${email.toUpperCase()} `) });
+    assert.ok(await db.get('SELECT 1 FROM users WHERE email = ?', [email]));
+    await verifyToken(tokenIn(await mailTo(email)));
+    await post(200, 'login', { email: ` ${email.toUpperCase()}`, password: 'Secret@123' });
+    const before = mark();
+    await post(200, 'magic-link', { email: `${email.toUpperCase()} ` });
+    assert.match((await mailTo(email, before)).link, /\/magic-login\?token=/);
+  });
+
+  it('keeps every seeded account verified and verifies the environment admin', async () => {
+    assert.equal(await total('SELECT COUNT(*) AS total FROM users WHERE id <= 11 AND NOT email_verified'), 0);
+    await ensureAdmin({ ADMIN_EMAIL: 'Env.Admin@example.com', ADMIN_PASSWORD: 'a-long-admin-pass' });
+    assert.equal((await post(200, 'login', { email: 'env.admin@example.com', password: 'a-long-admin-pass' })).user.role, 'admin');
+  });
+
+  it('stores only a hash of a 24-hour, single-purpose verification token', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email) });
+    const mail = await mailTo(email);
+    assert.match(mail.link, /^http:\/\/localhost:3000\/verify-email\?token=[\w-]{43}$/);
+    const row = await tokenRow(email, 'verify_email');
+    assert.match(row.token_hash, /^[0-9a-f]{64}$/);
+    assert.notEqual(row.token_hash, tokenIn(mail));
+    assert.equal(row.used_at, null);
+    const hours = (await db.get(
+      'SELECT EXTRACT(EPOCH FROM (expires_at - created_at)) / 3600 AS hours FROM auth_tokens WHERE id = ?', [row.id],
+    )).hours;
+    assert.equal(Math.round(hours), 24);
+    assert.match(mail.html, /Verify email/);
+  });
+
+  it('escapes the name in emails', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email, { name: '<img src=x onerror=alert(1)>' }) });
+    const { html } = await mailTo(email);
+    assert.ok(!html.includes('<img'));
+    assert.ok(html.includes('&lt;img'));
+  });
+
+  it('does not reveal verification state to someone with the wrong password', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email) });
+    assert.equal((await post(401, 'login', { email, password: 'Wrong@12345' })).needsVerification, undefined);
+  });
+
+  it('verifies once, signs the person in and rejects reuse', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email) });
+    const token = tokenIn(await mailTo(email));
+    const session = await verifyToken(token);
+    assert.equal(session.user.email, email);
+    assert.equal(session.profile.city, 'Agra');
+    assert.equal((await tokenRow(email, 'verify_email')).used_at !== null, true);
+    assert.equal((await db.get('SELECT email_verified FROM users WHERE email = ?', [email])).email_verified, true);
+    assert.match((await post(400, 'verify-email', { token })).error, /invalid or has expired/);
+  });
+
+  it('rejects missing, unknown, expired and wrong-purpose tokens without verifying anyone', async () => {
+    assert.ok((await post(400, 'verify-email', {})).fields.token);
+    await post(400, 'verify-email', { token: 'not-a-real-token' });
+    await post(400, 'verify-email', { token: "' OR 1=1 --" });
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email) });
+    const token = tokenIn(await mailTo(email));
+    await db.exec(`UPDATE auth_tokens SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE user_id = (SELECT id FROM users WHERE email = '${email}')`);
+    await post(400, 'verify-email', { token });
+    await post(400, 'magic-login', { token });
+    assert.equal((await db.get('SELECT email_verified FROM users WHERE email = ?', [email])).email_verified, false);
+  });
+
+  it('lets only one of two simultaneous requests use a token', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email) });
+    const token = tokenIn(await mailTo(email));
+    const results = await Promise.all([1, 2, 3].map(() => send('post', '/api/auth/verify-email', { body: { token } })));
+    assert.deepEqual(results.map((res) => res.status).sort(), [200, 400, 400]);
+  });
+
+  it('refuses to sign in a suspended account that verifies', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email) });
+    const token = tokenIn(await mailTo(email));
+    const { id } = await db.get('SELECT id FROM users WHERE email = ?', [email]);
+    await call(200, 'patch', `/api/admin/users/${id}`, { as: 'admin', body: { is_active: 0 } });
+    await post(403, 'verify-email', { token });
+  });
+
+  it('resends verification with the same answer for every email, once a minute, newest link only', async () => {
+    const email = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(email) });
+    const first = await mailTo(email);
+    const generic = await post(200, 'resend-verification', { email });
+    assert.deepEqual(await post(200, 'resend-verification', { email: newEmail() }), generic);
+    await post(400, 'resend-verification', { email: 'not-an-email' });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(mailer.outbox.filter((mail) => mail.to === email).length, 1, 'cooldown blocks a second email');
+
+    await ageTokens(email, '2 minutes');
+    const before = mark();
+    await post(200, 'resend-verification', { email: email.toUpperCase() });
+    const second = await mailTo(email, before);
+    assert.notEqual(tokenIn(second), tokenIn(first));
+    await post(400, 'verify-email', { token: tokenIn(first) });
+    assert.equal((await verifyToken(tokenIn(second))).user.email, email);
+
+    const afterVerify = mark();
+    await ageTokens(email, '2 minutes');
+    await post(200, 'resend-verification', { email });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(mailer.outbox.length, afterVerify, 'nothing is sent to a verified account');
+  });
+
+  it('emails a one-time, 15-minute sign-in link to verified, active accounts only', async () => {
+    const email = await verified();
+    const before = mark();
+    const generic = await post(200, 'magic-link', { email });
+    const mail = await mailTo(email, before);
+    assert.match(mail.link, /^http:\/\/localhost:3000\/magic-login\?token=[\w-]{43}$/);
+    const row = await tokenRow(email, 'magic_login');
+    const minutes = (await db.get('SELECT EXTRACT(EPOCH FROM (expires_at - created_at)) / 60 AS minutes FROM auth_tokens WHERE id = ?', [row.id])).minutes;
+    assert.equal(Math.round(minutes), 15);
+
+    const unverified = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: input(unverified) });
+    const suspended = await verified();
+    await call(200, 'patch', `/api/admin/users/${(await db.get('SELECT id FROM users WHERE email = ?', [suspended])).id}`, { as: 'admin', body: { is_active: 0 } });
+    const quiet = mark();
+    for (const target of [newEmail(), unverified, suspended]) assert.deepEqual(await post(200, 'magic-link', { email: target }), generic);
+    await post(400, 'magic-link', {});
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(mailer.outbox.slice(quiet).filter((m) => /magic-login/.test(m.link)).length, 0);
+  });
+
+  it('signs in with a magic link once, and not with an expired or reused one', async () => {
+    const email = await verified();
+    const before = mark();
+    await post(200, 'magic-link', { email });
+    const token = tokenIn(await mailTo(email, before));
+    const session = await post(200, 'magic-login', { token });
+    assert.equal(session.user.email, email);
+    assert.equal((await call(200, 'get', '/api/auth/me', { token: session.token })).user.email, email);
+    await post(400, 'magic-login', { token });
+    await post(400, 'verify-email', { token });
+
+    await ageTokens(email, '2 minutes');
+    const again = mark();
+    await post(200, 'magic-link', { email });
+    const expiring = tokenIn(await mailTo(email, again));
+    await db.exec(`UPDATE auth_tokens SET expires_at = CURRENT_TIMESTAMP - INTERVAL '1 second' WHERE user_id = (SELECT id FROM users WHERE email = '${email}') AND used_at IS NULL`);
+    await post(400, 'magic-login', { token: expiring });
+  });
+
+  it('limits magic links to one per minute and blocks a link once the account is suspended', async () => {
+    const email = await verified();
+    const before = mark();
+    await post(200, 'magic-link', { email });
+    const token = tokenIn(await mailTo(email, before));
+    await post(200, 'magic-link', { email });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(mailer.outbox.slice(before).filter((m) => m.to === email).length, 1);
+    await call(200, 'patch', `/api/admin/users/${(await db.get('SELECT id FROM users WHERE email = ?', [email])).id}`, { as: 'admin', body: { is_active: 0 } });
+    await post(403, 'magic-login', { token });
+  });
+
+  it('logs verification and magic-link events without the token', async () => {
+    const email = await verified();
+    const before = mark();
+    await post(200, 'magic-link', { email });
+    const token = tokenIn(await mailTo(email, before));
+    await post(200, 'magic-login', { token });
+    await post(400, 'magic-login', { token });
+    const lines = (await logger.tail('auth', 500)).join('\n');
+    assert.match(lines, /email verified/);
+    assert.match(lines, /magic login success/);
+    assert.match(lines, /magic_login failed: invalid or expired token/);
+    assert.ok(!lines.includes(token));
   });
 });

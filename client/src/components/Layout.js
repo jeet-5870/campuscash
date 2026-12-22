@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, Building2, CheckCheck, CirclePlus, Clapperboard, ClipboardList, Compass, LayoutDashboard, LogOut, Megaphone, Moon, Server, Sun, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, Bell, Building2, CheckCheck, CirclePlus, Clapperboard, ClipboardList, Compass, LayoutDashboard, LogOut, Megaphone, Moon, Server, Sun, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../services/api';
+import usePageMeta from '../hooks/usePageMeta';
 import { formatDate } from '../utils';
+import DownloadApp from './DownloadApp';
 import Footer from './Footer';
 import { EmptyState, ErrorState, Loading } from './ui';
 
@@ -24,6 +26,9 @@ const NAV = {
     ['/brand', 'Campaigns', Megaphone],
     ['/brand/new', 'New campaign', CirclePlus],
     ['/brand/applicants', 'Applicants', Users],
+  ],
+  agent: [
+    ['/agent', 'Dashboard', LayoutDashboard],
   ],
   admin: [
     ['/admin', 'Overview', LayoutDashboard],
@@ -206,7 +211,7 @@ export default function Layout() {
       <header className="topbar">
         <Brand />
         <p className="who"><strong>{name}</strong><span className="muted"> {user.role} account</span></p>
-        {user.role !== 'admin' && <NotificationBell />}
+        {!['admin', 'agent'].includes(user.role) && <NotificationBell />}
         <ThemeToggle />
         <button type="button" className="btn btn-secondary" onClick={logout}>
           <LogOut size={18} aria-hidden="true" /><span>Log out</span>
@@ -222,6 +227,7 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
+        <DownloadApp variant="side" />
       </div>
       <main id="main" tabIndex={-1}><Outlet /></main>
       <Footer />
@@ -229,9 +235,9 @@ export default function Layout() {
   );
 }
 
-export function AuthLayout({ title, children }) {
+export function AuthLayout({ title, description, children }) {
+  usePageMeta({ title: `${title} | CampusCash`, description });
   useEffect(() => {
-    document.title = `${title} | CampusCash`;
     window.scrollTo(0, 0); // Arriving from far down the landing page would otherwise keep that position.
   }, [title]);
   return (
@@ -243,9 +249,25 @@ export function AuthLayout({ title, children }) {
         <p>Get Benefits • Earn • Grow</p>
       </div>
       <main className="auth-panel">
+        <Link className="back-link" to="/"><ArrowLeft size={18} aria-hidden="true" />Back to Home</Link>
         <h1>{title}</h1>
         {children}
       </main>
+    </div>
+  );
+}
+
+// Public pages that work signed in or out: the dashboard shell would hide them from guests.
+export function PublicShell({ children }) {
+  return (
+    <div className="landing">
+      <a className="skip-link" href="#main">Skip to content</a>
+      <header className="landing-header">
+        <HomeBrand />
+        <ThemeToggle />
+      </header>
+      <main id="main" tabIndex={-1}>{children}</main>
+      <Footer />
     </div>
   );
 }

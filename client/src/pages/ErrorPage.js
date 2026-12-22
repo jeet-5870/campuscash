@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowLeft, House, LayoutDashboard, LockKeyhole, LogIn, RotateCw, SearchX, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, House, LayoutDashboard, LockKeyhole, RotateCw, SearchX, TriangleAlert } from 'lucide-react';
 import { Button } from '../components/ui';
+import usePageMeta from '../hooks/usePageMeta';
 
 const SCREENS = {
   403: {
@@ -21,22 +22,25 @@ const SCREENS = {
   },
 };
 
+const DESCRIPTIONS = {
+  403: 'This CampusCash page is for a different type of account.',
+  404: 'The CampusCash page you are looking for was not found. Go home or go back to where you were.',
+  500: 'CampusCash ran into an unexpected problem. Reload the app to continue.',
+};
+
 // Kept separate because the 500 screen renders outside the router, where router hooks throw.
 function RouteActions({ code, home }) {
   const navigate = useNavigate();
   let [Icon, label] = [House, 'Go Home'];
-  if (home === '/login') [Icon, label] = [LogIn, 'Go to Login'];
-  else if (code === 403) [Icon, label] = [LayoutDashboard, 'Go to my dashboard'];
+  if (code === 403) [Icon, label] = [LayoutDashboard, 'Go to my dashboard'];
 
   return (
     <>
       <Link className="btn btn-primary" to={home}><Icon size={18} aria-hidden="true" />{label}</Link>
-      {/* React Router stores the entry index here. At 0, Back would leave the app or do nothing. */}
-      {window.history.state?.idx > 0 && (
-        <Button variant="secondary" onClick={() => navigate(-1)}>
-          <ArrowLeft size={18} aria-hidden="true" />Go Back
-        </Button>
-      )}
+      {/* React Router stores the entry index here. At 0, Back would leave the app, so Home is the fallback. */}
+      <Button variant="secondary" onClick={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate(home))}>
+        <ArrowLeft size={18} aria-hidden="true" />Go Back
+      </Button>
     </>
   );
 }
@@ -55,14 +59,14 @@ export default function ErrorPage({ code, home, area, role }) {
   const { Icon, title, message } = SCREENS[code];
   const ref = useRef(null);
 
+  usePageMeta({ title: `${title} | CampusCash`, description: DESCRIPTIONS[code] });
   useEffect(() => {
-    document.title = `${title} | CampusCash`;
     ref.current.focus(); // Screen readers announce the new screen.
   }, [title]);
 
   return (
     <div className={`error-page error-${code}`}>
-      <header><span className="brand">Campus<b>Cash</b></span></header>
+      <header><span className="brand"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></span></header>
       <main ref={ref} tabIndex={-1} aria-labelledby="error-title">
         <div className="error-code" aria-hidden="true">
           <Icon size={40} />

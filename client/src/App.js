@@ -1,11 +1,20 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
-import Layout from './components/Layout';
+import { useSyncExternalStore } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import CookieBanner from './components/CookieBanner';
+import Layout, { PublicShell } from './components/Layout';
 import { Button, ErrorState, Loading } from './components/ui';
 import { useAuth } from './context/AuthContext';
+import { maintenanceStore } from './services/api';
 import ErrorPage from './pages/ErrorPage';
 import Landing from './pages/Landing';
 import Login from './pages/Login';
+import MagicLogin from './pages/MagicLogin';
+import Maintenance from './pages/Maintenance';
+import PrivacyPolicy from './pages/PrivacyPolicy';
 import Register from './pages/Register';
+import Terms from './pages/Terms';
+import ThankYou from './pages/ThankYou';
+import VerifyEmail from './pages/VerifyEmail';
 import Discover from './pages/student/Discover';
 import Applications from './pages/student/Applications';
 import Submissions from './pages/student/Submissions';
@@ -17,8 +26,9 @@ import Campaigns from './pages/brand/Campaigns';
 import CampaignForm from './pages/brand/CampaignForm';
 import Applicants from './pages/brand/Applicants';
 import AdminDashboard from './pages/admin/AdminDashboard';
-import Maintenance from './pages/Maintenance';
+import AgentDashboard from './pages/agent/AgentDashboard';
 
+// Only the signed-in role's routes are mounted; the API enforces the same rule.
 const PAGES = {
   student: [
     ['', <Discover />], ['applications', <Applications />],
@@ -26,6 +36,7 @@ const PAGES = {
   ],
   college: [['', <Posts />], ['new', <PostForm />], ['posts/:id/edit', <PostForm />], ['leads', <Leads />]],
   brand: [['', <Campaigns />], ['new', <CampaignForm />], ['applicants', <Applicants />]],
+  agent: [['', <AgentDashboard />]],
   admin: [
     ['', <AdminDashboard tab="overview" />], ['users', <AdminDashboard tab="users" />],
     ['listings', <AdminDashboard tab="listings" />], ['system', <AdminDashboard tab="system" />],
@@ -33,12 +44,15 @@ const PAGES = {
 };
 const ROLES = Object.keys(PAGES);
 
-export default function App() {
-  const { status, user, error, retry, logout } = useAuth();
+// Policy pages are readable signed in or out, and need no dashboard around them.
+const LEGAL = [['/privacy', <PrivacyPolicy />], ['/terms', <Terms />]].map(([path, page]) => (
+  <Route key={path} path={path} element={<PublicShell>{page}</PublicShell>} />
+));
 
-  if (process.env.REACT_APP_MAINTENANCE_MODE === 'true') {
-    return <Maintenance />;
-  }
+function Screens() {
+  const { status, user, error, retry, logout } = useAuth();
+  const maintenance = useSyncExternalStore(maintenanceStore.subscribe, maintenanceStore.get);
+  const { pathname } = useLocation();
 
   if (status === 'loading') return <Loading label="Signing you in" />;
   if (status === 'error') {
@@ -48,27 +62,37 @@ export default function App() {
       </ErrorState>
     );
   }
+  // Admins and the login page stay reachable so an admin can sign in while everyone else sees the notice.
+  if (maintenance && user?.role !== 'admin' && pathname !== '/login') return <Maintenance message={maintenance.message} />;
+  // Rendered above the signed-in/out split so the page is not remounted (and the one-time token reused) when the session starts.
+  const tokenPage = { '/verify-email': <VerifyEmail />, '/magic-login': <MagicLogin /> }[pathname];
+  if (tokenPage) return tokenPage;
   if (!user) {
     return (
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        {LEGAL}
+        <Route path="/thank-you" element={<PublicShell><ThankYou /></PublicShell>} />
         {ROLES.map((role) => (
           <Route key={role} path={`/${role}/*`} element={<Navigate to="/login" replace />} />
         ))}
-        <Route path="*" element={<ErrorPage code={404} home="/login" />} />
+        <Route path="*" element={<ErrorPage code={404} home="/" />} />
       </Routes>
     );
   }
   const home = `/${user.role}`;
   return (
     <Routes>
+      {LEGAL}
       <Route element={<Layout />}>
+        <Route path="/thank-you" element={<ThankYou />} />
         {PAGES[user.role].map(([path, element]) => (
           <Route key={path} path={`/${user.role}/${path}`} element={element} />
         ))}
       </Route>
+      {/* Logging in leaves the URL on /login or /register, so these must lead to the dashboard. */}
       {['/', '/login', '/register'].map((path) => (
         <Route key={path} path={path} element={<Navigate to={home} replace />} />
       ))}
@@ -81,5 +105,14 @@ export default function App() {
       ))}
       <Route path="*" element={<ErrorPage code={404} home={home} />} />
     </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <>
+      <Screens />
+      <CookieBanner />
+    </>
   );
 }

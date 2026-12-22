@@ -1,13 +1,15 @@
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { BadgeCheck, Inbox, LoaderCircle, TriangleAlert, X } from 'lucide-react';
-import { useAction } from '../hooks';
+import { useAction, useCooldown } from '../hooks';
+import usePageMeta from '../hooks/usePageMeta';
+import { api } from '../services/api';
 import { CITIES, inr } from '../utils';
 
-export function Button({ pending, variant = 'primary', type = 'button', disabled, children, ...props }) {
+export function Button({ pending, pendingLabel, variant = 'primary', type = 'button', disabled, children, ...props }) {
   return (
     <button type={type} className={`btn btn-${variant}`} disabled={disabled || Boolean(pending)} aria-busy={Boolean(pending)} {...props}>
       {pending && <LoaderCircle className="spin" size={18} aria-hidden="true" />}
-      {children}
+      {pending && pendingLabel ? pendingLabel : children}
     </button>
   );
 }
@@ -56,7 +58,12 @@ export const CityList = () => (
 
 export function FormError({ error }) {
   if (!error) return null;
-  return <p className="alert" role="alert">{error.fields ? 'Check the highlighted fields.' : error.message}</p>;
+  return (
+    <p className="alert" role="alert">
+      <TriangleAlert size={18} aria-hidden="true" />
+      {error.fields ? 'Check the highlighted fields.' : error.message}
+    </p>
+  );
 }
 
 // The live region stays mounted so screen readers announce new messages.
@@ -64,8 +71,28 @@ export const Notice = ({ message }) => (
   <div role="status">{message && <p className="notice"><BadgeCheck size={20} aria-hidden="true" />{message}</p>}</div>
 );
 
-export function PageHeader({ title, description, children }) {
-  useEffect(() => { document.title = `${title} | CampusCash`; }, [title]);
+// The server sends at most one link a minute, so the button waits that long after each send.
+export function ResendVerification({ email, wait: initialWait = 0 }) {
+  const [wait, setWait] = useCooldown(initialWait);
+  const [message, setMessage] = useState('');
+  const { pending, error, run } = useAction();
+  const resend = () => run(async () => {
+    setMessage((await api.post('/auth/resend-verification', { email })).message);
+    setWait(60);
+  });
+  return (
+    <div className="stack">
+      <Button variant="secondary" pending={pending} pendingLabel="Sending…" disabled={wait > 0} onClick={resend}>
+        {wait > 0 ? `Resend in ${wait}s` : 'Resend verification link'}
+      </Button>
+      <Notice message={message} />
+      <FormError error={error} />
+    </div>
+  );
+}
+
+export function PageHeader({ title, description, meta, children }) {
+  usePageMeta({ title: `${title} | CampusCash`, description: meta || description });
   return (
     <div className="page-header">
       <div>
@@ -103,10 +130,64 @@ export const EmptyState = ({ title, children }) => (
   </div>
 );
 
-export function Async({ resources, children }) {
+const Bone = ({ w = '100%', h = 16, round }) => (
+  <span className={`bone${round ? ' bone-round' : ''}`} style={{ width: w, height: h }} />
+);
+
+const Grouped = createContext(false);
+
+// The wrapper is the live region; the shapes are decoration. Inside a group only the group announces.
+function SkeletonShell({ className, label = 'Loading', children }) {
+  if (useContext(Grouped)) return <div className={className}>{children}</div>;
+  return (
+    <div className={className} role="status" aria-busy="true">
+      <span className="sr-only">{label}…</span>
+      {children}
+    </div>
+  );
+}
+
+export const SkeletonGroup = ({ label = 'Loading', children }) => (
+  <div className="stack" role="status" aria-busy="true">
+    <span className="sr-only">{label}…</span>
+    <Grouped.Provider value>{children}</Grouped.Provider>
+  </div>
+);
+
+export const SkeletonCard = ({ count = 1, label }) => (
+  <SkeletonShell className="grid" label={label}>
+    {Array.from({ length: count }, (_, index) => (
+      <div key={index} className="card" aria-hidden="true">
+        <Bone w="70%" h={22} /><Bone w="45%" /><Bone h={96} /><Bone h={44} />
+      </div>
+    ))}
+  </SkeletonShell>
+);
+
+export const SkeletonRow = ({ count = 4, label }) => (
+  <SkeletonShell className="stack" label={label}>
+    {Array.from({ length: count }, (_, index) => (
+      <div key={index} className="skeleton-row" aria-hidden="true">
+        <Bone w={40} h={40} round />
+        <div><Bone w="60%" /><Bone w="35%" /></div>
+        <Bone w={72} h={32} />
+      </div>
+    ))}
+  </SkeletonShell>
+);
+
+export const SkeletonKpiGrid = ({ count = 4, label }) => (
+  <SkeletonShell className={`kpis${count === 4 ? ' kpis-4' : ''}`} label={label}>
+    {Array.from({ length: count }, (_, index) => (
+      <div key={index} className="card" aria-hidden="true"><Bone w="50%" /><Bone w="70%" h={32} /></div>
+    ))}
+  </SkeletonShell>
+);
+
+export function Async({ resources, skeleton = <SkeletonCard count={3} />, children }) {
   const failed = resources.find((resource) => resource.error);
   if (failed) return <ErrorState error={failed.error} onRetry={() => resources.forEach((r) => r.reload())} />;
-  if (resources.some((resource) => !resource.data)) return <Loading />;
+  if (resources.some((resource) => !resource.data)) return skeleton;
   const refreshing = resources.some((resource) => resource.loading);
   return (
     <div className={refreshing ? 'refreshing' : undefined} aria-busy={refreshing}>
@@ -182,7 +263,7 @@ export function Modal({ title, onClose, busy, children }) {
   );
 }
 
-export function ConfirmDialog({ title, confirmLabel, variant, onConfirm, onClose, children }) {
+export function ConfirmDialog({ title, confirmLabel, pendingLabel = 'Working…', variant, onConfirm, onClose, children }) {
   const { pending, error, run } = useAction();
   return (
     <Modal title={title} onClose={onClose} busy={pending}>
@@ -190,7 +271,7 @@ export function ConfirmDialog({ title, confirmLabel, variant, onConfirm, onClose
       <FormError error={error} />
       <div className="actions end">
         <Button variant="secondary" onClick={onClose} disabled={Boolean(pending)}>Cancel</Button>
-        <Button variant={variant} pending={pending} onClick={() => run(onConfirm)}>{confirmLabel}</Button>
+        <Button variant={variant} pending={pending} pendingLabel={pendingLabel} onClick={() => run(onConfirm)}>{confirmLabel}</Button>
       </div>
     </Modal>
   );

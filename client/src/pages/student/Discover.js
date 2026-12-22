@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Async, Badge, Button, Check, EmptyState, Facts, Field, FormError, Modal, Notice, Options, PageHeader, Segmented, Stub } from '../../components/ui';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Async, Badge, Button, Check, EmptyState, Facts, Field, FormError, Modal, Options, PageHeader, Segmented, SkeletonCard, Stub } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useApi, useDebounced, useForm } from '../../hooks';
 import { api } from '../../services/api';
@@ -99,11 +99,23 @@ const FEEDS = {
   },
 };
 
-function ApplyDialog({ feed, item, onClose, onApplied }) {
+function ApplyDialog({ feed, item, onClose }) {
   const { noteName } = feed;
+  const navigate = useNavigate();
   const form = useForm({ [noteName]: '' }, { [noteName]: optional(text(500)) }, async (values) => {
     await api.post(`${feed.path}/${item.id}/apply`, values);
-    onApplied(`Application sent for ${item.title}.`);
+    navigate('/thank-you', {
+      state: {
+        title: 'Application sent',
+        message: feed.path === '/admissions'
+          ? `Your application for ${item.title} went to the college. They will contact you using the details on your account.`
+          : `Your application for ${item.title} went to the brand. You can submit content once they select you.`,
+        primaryLabel: 'View my applications',
+        primaryTo: '/student/applications',
+        secondaryLabel: 'Keep exploring',
+        secondaryTo: '/student',
+      },
+    });
   });
   return (
     <Modal title={item.title} onClose={onClose} busy={form.pending}>
@@ -111,7 +123,7 @@ function ApplyDialog({ feed, item, onClose, onApplied }) {
       <form onSubmit={form.submit} noValidate>
         <Field label={feed.noteLabel} optional as="textarea" maxLength={500} {...form.bind(noteName)} />
         <FormError error={form.error} />
-        <Button type="submit" pending={form.pending}>{feed.submit}</Button>
+        <Button type="submit" pending={form.pending} pendingLabel="Submitting…">{feed.submit}</Button>
       </form>
     </Modal>
   );
@@ -120,7 +132,6 @@ function ApplyDialog({ feed, item, onClose, onApplied }) {
 function Feed({ feed }) {
   const [filters, setFilters] = useState({});
   const [selected, setSelected] = useState(null);
-  const [notice, setNotice] = useState('');
   const search = useDebounced(filters.q?.trim());
   const list = useApi(withQuery(feed.path, { ...filters, q: search }));
   const mine = useApi(`${feed.path}/applications`);
@@ -149,8 +160,7 @@ function Feed({ feed }) {
           />
         )}
       </div>
-      <Notice message={notice} />
-      <Async resources={[list, mine]}>
+      <Async resources={[list, mine]} skeleton={<SkeletonCard count={3} />}>
         {(listData, mineData) => {
           const applied = new Set(mineData.applications.map((a) => a[feed.matchKey]));
           const items = listData[feed.listKey];
@@ -169,7 +179,7 @@ function Feed({ feed }) {
                   key={item.id}
                   item={item}
                   applied={applied.has(item.id)}
-                  onApply={() => { setNotice(''); setSelected(item); }}
+                  onApply={() => setSelected(item)}
                 />
               ))}
             </div>
@@ -182,7 +192,6 @@ function Feed({ feed }) {
           item={selected}
           // Reload even on cancel: a failed apply usually means the listing changed.
           onClose={() => { setSelected(null); reload(); }}
-          onApplied={(message) => { setSelected(null); setNotice(message); reload(); }}
         />
       )}
     </div>

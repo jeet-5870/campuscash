@@ -1,11 +1,11 @@
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Async, Badge, Button, Check, EmptyState, Field, FormError, Notice, PageHeader, Stub } from '../../components/ui';
+import { Link, useNavigate } from 'react-router-dom';
+import { Async, Badge, Button, Check, EmptyState, Field, FormError, PageHeader, SkeletonCard, Stub } from '../../components/ui';
 import { useApi, useForm } from '../../hooks';
 import { api } from '../../services/api';
 import { applicationState, formatDate, isPast, link } from '../../utils';
 
-function SubmitForm({ application, onSubmitted }) {
+function SubmitForm({ application }) {
+  const navigate = useNavigate();
   const form = useForm(
     { content_url: application.content_url || '', disclosure_confirmed: false },
     {
@@ -14,7 +14,16 @@ function SubmitForm({ application, onSubmitted }) {
     },
     async (values) => {
       await api.post(`/campaigns/applications/${application.id}/submit`, values);
-      onSubmitted(`Content for ${application.campaign_title} sent for review.`);
+      navigate('/thank-you', {
+        state: {
+          title: 'Submission sent',
+          message: `Your content for ${application.campaign_title} is with the brand for review. If it is approved, the payout appears in your wallet.`,
+          primaryLabel: 'View my submissions',
+          primaryTo: '/student/submissions',
+          secondaryLabel: 'Keep exploring',
+          secondaryTo: '/student',
+        },
+      });
     },
   );
   return (
@@ -25,12 +34,12 @@ function SubmitForm({ application, onSubmitted }) {
         {...form.bindCheck('disclosure_confirmed')}
       />
       <FormError error={form.error} />
-      <Button type="submit" pending={form.pending}>Submit for review</Button>
+      <Button type="submit" pending={form.pending} pendingLabel="Submitting…">Submit for review</Button>
     </form>
   );
 }
 
-function Submission({ application, onSubmitted }) {
+function Submission({ application }) {
   const { status, content_url: url, deadline } = application;
   return (
     <article className="card">
@@ -49,7 +58,7 @@ function Submission({ application, onSubmitted }) {
         <>
           {url && <p className="disclosure">The brand asked for changes. Update your content, then submit it again.</p>}
           <p>Submit by <strong>{formatDate(deadline)}</strong></p>
-          <SubmitForm application={application} onSubmitted={onSubmitted} />
+          <SubmitForm application={application} />
         </>
       ))}
       {status !== 'Selected' && url?.startsWith('https://') && (
@@ -66,14 +75,11 @@ const SECTIONS = [['Selected', 'To submit'], ['Submitted', 'In review'], ['Appro
 
 export default function Submissions() {
   const resource = useApi('/campaigns/applications');
-  const [notice, setNotice] = useState('');
-  const onSubmitted = (message) => { setNotice(message); resource.reload(); };
 
   return (
     <>
       <PageHeader title="Creator submissions" description="Send content for the campaigns you were selected for." />
-      <Notice message={notice} />
-      <Async resources={[resource]}>
+      <Async resources={[resource]} skeleton={<SkeletonCard count={2} />}>
         {({ applications }) => {
           const groups = SECTIONS
             .map(([status, title]) => [title, applications.filter((a) => a.status === status)])
@@ -92,7 +98,7 @@ export default function Submissions() {
                 <section key={title} className="stack">
                   <h2>{title}</h2>
                   <div className="grid">
-                    {items.map((a) => <Submission key={a.id} application={a} onSubmitted={onSubmitted} />)}
+                    {items.map((a) => <Submission key={a.id} application={a} />)}
                   </div>
                 </section>
               ))}

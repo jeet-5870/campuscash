@@ -1,5 +1,5 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Async, Button, EmptyState, Field, FormError, Options, PageHeader } from '../../components/ui';
+import { Async, Button, EmptyState, Field, FormError, Options, PageHeader, SkeletonCard } from '../../components/ui';
 import { useAuth } from '../../context/AuthContext';
 import { useApi, useForm } from '../../hooks';
 import { api } from '../../services/api';
@@ -27,7 +27,16 @@ function Editor({ post }) {
     async (values) => {
       if (!post) {
         await api.post('/admissions', values);
-        done('Admission post published.');
+        navigate('/thank-you', {
+          state: {
+            title: 'Admission post published',
+            message: `${values.title} is now open to students. Applications will appear under Leads.`,
+            primaryLabel: 'View my posts',
+            primaryTo: '/college',
+            secondaryLabel: 'Create another post',
+            secondaryTo: '/college/new',
+          },
+        });
         return;
       }
       const changes = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== String(post[key])));
@@ -61,7 +70,7 @@ function Editor({ post }) {
       {post && <p className="hint">Students who already applied keep the benefit and terms they saw.</p>}
       <FormError error={form.error} />
       <div className="actions">
-        <Button type="submit" pending={form.pending}>{post ? 'Save changes' : 'Publish post'}</Button>
+        <Button type="submit" pending={form.pending} pendingLabel={post ? 'Saving…' : 'Publishing…'}>{post ? 'Save changes' : 'Publish post'}</Button>
         <Link className="btn btn-secondary" to="/college">Cancel</Link>
       </div>
     </form>
@@ -72,7 +81,7 @@ function ExistingPost({ id }) {
   const { user } = useAuth();
   const resource = useApi(`/admissions/${encodeURIComponent(id)}`);
   return (
-    <Async resources={[resource]}>
+    <Async resources={[resource]} skeleton={<SkeletonCard />}>
       {({ post }) => (post.college_id === user.id
         ? <Editor post={post} />
         : <EmptyState title="Post not found"><Link to="/college">Back to your posts</Link></EmptyState>)}
@@ -84,7 +93,7 @@ export default function PostForm() {
   const { id } = useParams();
   return (
     <>
-      <PageHeader title={id ? 'Edit admission post' : 'New admission post'} />
+      <PageHeader title={id ? 'Edit admission post' : 'New admission post'} meta="Publish an admission opening with fees, seats, eligibility and a transparent ₹ student benefit." />
       {id ? <ExistingPost key={id} id={id} /> : <Editor key="new" />}
     </>
   );

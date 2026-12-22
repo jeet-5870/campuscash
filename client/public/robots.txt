@@ -2,6 +2,8 @@ User-agent: *
 Allow: /
 Allow: /login
 Allow: /register
+Allow: /privacy
+Allow: /terms
 Allow: /llms.txt
 Disallow: /student$
 Disallow: /student/
@@ -9,5 +11,8 @@ Disallow: /college$
 Disallow: /college/
 Disallow: /brand$
 Disallow: /brand/
+Disallow: /agent$
+Disallow: /agent/
+Disallow: /thank-you
 
 Sitemap: https://campuscash-web.onrender.com/sitemap.xml

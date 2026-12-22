@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RotateCw } from 'lucide-react';
-import { Async, Badge, Button, EmptyState, Facts, Field, FormError, Modal, Notice, Options, PageHeader, Segmented } from '../../components/ui';
+import { Async, Badge, Button, EmptyState, Facts, Field, FormError, Modal, Notice, Options, PageHeader, Segmented, SkeletonGroup, SkeletonKpiGrid, SkeletonRow } from '../../components/ui';
 import { useAction, useApi, useForm } from '../../hooks';
 import { api } from '../../services/api';
 import {
@@ -94,7 +94,7 @@ function EditDialog({ title, record, path, fields, onSaved, onClose }) {
         <FormError error={form.error} />
         <div className="actions end">
           <Button variant="secondary" onClick={onClose} disabled={Boolean(form.pending)}>Cancel</Button>
-          <Button type="submit" pending={form.pending}>Save changes</Button>
+          <Button type="submit" pending={form.pending} pendingLabel="Saving…">Save changes</Button>
         </div>
       </form>
     </Modal>
@@ -124,14 +124,15 @@ function Overview() {
   const resource = useApi('/admin/overview');
   return (
     <>
-      <PageHeader title="Admin overview" />
-      <Async resources={[resource]}>
+      <PageHeader title="Admin overview" meta="Totals for users, verification queues, listings and applications across CampusCash." />
+      <Async resources={[resource]} skeleton={<SkeletonKpiGrid count={6} />}>
         {({ overview: o }) => {
           const review = (verified, pending) => `${count(verified)} verified, ${count(pending)} pending`;
           const cards = [
             ['Total students', count(o.students), 'View students', '/admin/users?group=student'],
             ['Colleges', count(o.colleges_verified + o.colleges_pending), review(o.colleges_verified, o.colleges_pending), '/admin/users?group=college'],
             ['Brands', count(o.brands_verified + o.brands_pending), review(o.brands_verified, o.brands_pending), '/admin/users?group=brand'],
+            ['Agents', count(o.agents_verified + o.agents_pending), review(o.agents_verified, o.agents_pending), '/admin/users?group=agent'],
             ['Open posts', count(o.open_posts), 'Moderate admission posts', '/admin/listings?type=admissions'],
             ['Active campaigns', count(o.active_campaigns), 'Moderate campaigns', '/admin/listings?type=campaigns'],
           ];
@@ -157,7 +158,7 @@ function Overview() {
   );
 }
 
-const GROUPS = { college: 'Colleges', brand: 'Brands', student: 'Students' };
+const GROUPS = { college: 'Colleges', brand: 'Brands', student: 'Students', agent: 'Agents' };
 
 const userFields = (account) => [
   ['name', account.role === 'student' ? 'Full name' : 'Contact person', text(100, 2)],
@@ -174,6 +175,7 @@ function AccountRow({ account, moderation }) {
     <Button
       variant={variant}
       pending={pending === key}
+      pendingLabel="Saving…"
       disabled={Boolean(pending)}
       aria-label={`${label}: ${title}`}
       onClick={onClick}
@@ -232,7 +234,7 @@ function Accounts() {
       <PageHeader title="Users & verification" description="Suspending an account blocks sign-in and hides its listings." />
       <Notice message={moderation.notice} />
       <FormError error={moderation.error} />
-      <Async resources={[resource]}>
+      <Async resources={[resource]} skeleton={<SkeletonRow count={6} />}>
         {({ accounts }) => {
           const inGroup = (key) => accounts.filter((account) => account.role === key);
           const visible = inGroup(group).filter((a) => matches(query, [a.organisation, a.name, a.email, a.phone, a.city]));
@@ -360,6 +362,7 @@ function ListingRow({ type, item, moderation }) {
             <Button
               variant={closed ? 'secondary' : 'danger'}
               pending={pending === key}
+              pendingLabel="Saving…"
               disabled={Boolean(pending) || (closed && expired)}
               aria-label={`${closed ? 'Reopen' : 'Close'}: ${item.title}`}
               onClick={(event) => act(key, event, toggle, `${item.title} ${closed ? 'reopened' : 'closed'}.`)}
@@ -387,7 +390,7 @@ function ListingTable({ type, query, onQuery }) {
     <>
       <Notice message={moderation.notice} />
       <FormError error={moderation.error} />
-      <Async resources={[resource]}>
+      <Async resources={[resource]} skeleton={<SkeletonRow count={5} />}>
         {(data) => {
           const visible = data[key].filter((item) => matches(query, [item.title, owner(item)]));
           if (visible.length) {
@@ -425,7 +428,7 @@ function Listings() {
   const [query, setQuery] = useState('');
   return (
     <>
-      <PageHeader title="Posts & campaigns" />
+      <PageHeader title="Posts & campaigns" meta="Review, edit, close or reopen every admission post and brand campaign on CampusCash." />
       <Toolbar
         label="Listing type"
         choices={LISTING_NAMES}
@@ -483,7 +486,7 @@ function Logs() {
         </Button>
       </div>
       <Segmented label="Log file" options={LOG_FILES} value={file} onChange={setFile} />
-      <Async resources={[resource]}>
+      <Async resources={[resource]} skeleton={<SkeletonGroup><SkeletonKpiGrid count={4} /><SkeletonRow count={3} /></SkeletonGroup>}>
         {({ lines }) => (lines.length ? (
           // Newest first, so the latest entry is visible without scrolling.
           <pre className="log" tabIndex={0} aria-label={`Last ${lines.length} lines of ${file}.log`}>
@@ -504,14 +507,14 @@ function System() {
   const resource = useApi('/admin/system');
   return (
     <>
-      <PageHeader title="System & server">
+      <PageHeader title="System & server" meta="Server health, database size and recent logs for the CampusCash platform.">
         {/* Not disabled while loading, so it keeps keyboard focus. */}
         <Button onClick={resource.reload} aria-busy={resource.loading}>
           <RotateCw className={resource.loading ? 'spin' : undefined} size={18} aria-hidden="true" />
           Refresh status
         </Button>
       </PageHeader>
-      <Async resources={[resource]}>
+      <Async resources={[resource]} skeleton={<SkeletonGroup><SkeletonKpiGrid count={4} /><SkeletonRow count={3} /></SkeletonGroup>}>
         {({ system }) => (
           <div className="stack">
             <p className="muted" role="status">Server responded at {checkedTime(system.checked_at)} IST</p>

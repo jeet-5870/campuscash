@@ -7,9 +7,11 @@ CREATE TABLE IF NOT EXISTS users (
   email         TEXT NOT NULL UNIQUE CHECK (email = lower(email)), -- the API lowercases it, so lookups are case-insensitive
   phone         TEXT,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL CHECK (role IN ('student', 'college', 'brand', 'admin')),
+  role          TEXT NOT NULL CHECK (role IN ('student', 'college', 'brand', 'admin', 'agent')),
   is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
-  created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  referred_by_agent_id INTEGER REFERENCES users(id),
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS student_profiles (
@@ -39,6 +41,14 @@ CREATE TABLE IF NOT EXISTS brand_profiles (
   city         TEXT,
   website      TEXT,
   verified     INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS agent_profiles (
+  user_id       INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  city          TEXT NOT NULL,
+  state         TEXT NOT NULL DEFAULT 'Uttar Pradesh',
+  referral_code TEXT NOT NULL UNIQUE,
+  verified      INTEGER NOT NULL DEFAULT 0 CHECK (verified IN (0, 1))
 );
 
 CREATE TABLE IF NOT EXISTS admission_posts (
@@ -137,3 +147,34 @@ CREATE INDEX IF NOT EXISTS idx_campaigns_open ON campaigns(status, deadline);
 CREATE INDEX IF NOT EXISTS idx_campaign_apps_student ON campaign_applications(student_id);
 CREATE INDEX IF NOT EXISTS idx_wallet_student ON wallet_transactions(student_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id         SERIAL PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE, -- SHA-256 of the emailed token; the token itself is never stored
+  purpose    TEXT NOT NULL CHECK (purpose IN ('verify_email', 'magic_login')),
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, purpose);
+
+-- Upgrades for databases created before the agent role. CREATE TABLE IF NOT EXISTS never alters an existing
+-- table, so these run on every start and change nothing once applied.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS referred_by_agent_id INTEGER REFERENCES users(id);
+CREATE INDEX IF NOT EXISTS idx_users_referred_by ON users(referred_by_agent_id);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conname = 'users_role_check' AND conrelid = 'users'::regclass AND pg_get_constraintdef(oid) LIKE '%agent%'
+  ) THEN
+    ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+    ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('student', 'college', 'brand', 'admin', 'agent'));
+  END IF;
+END $$;
+
+-- Accounts that already exist were created without email verification, so they start verified.
+-- Only accounts registered from now on (column default FALSE) must verify.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT FALSE;

@@ -55,8 +55,8 @@ async function ensureAdmin({ ADMIN_EMAIL, ADMIN_PASSWORD } = process.env) {
   const password = rules.password(12).parse(ADMIN_PASSWORD);
   if (!email || !password) throw new Error('Set a valid ADMIN_EMAIL and an ADMIN_PASSWORD of 12 to 72 characters');
   const { changes } = await db.run(
-    `INSERT INTO users (name, email, password_hash, role) VALUES ('CampusCash Admin', ?, ?, 'admin')
-     ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash WHERE users.role = 'admin'`,
+    `INSERT INTO users (name, email, password_hash, role, email_verified) VALUES ('CampusCash Admin', ?, ?, 'admin', TRUE)
+     ON CONFLICT (email) DO UPDATE SET password_hash = excluded.password_hash, email_verified = TRUE WHERE users.role = 'admin'`,
     [email, await bcrypt.hash(password, 10)],
   );
   if (!changes) throw new Error('ADMIN_EMAIL belongs to a non-admin account');

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Async, EmptyState, Facts, PageHeader } from '../../components/ui';
+import { Async, EmptyState, Facts, PageHeader, SkeletonGroup, SkeletonKpiGrid, SkeletonRow } from '../../components/ui';
 import { useApi } from '../../hooks';
 import { formatDate, inr } from '../../utils';
 
@@ -9,8 +9,8 @@ export default function Wallet() {
 
   return (
     <>
-      <PageHeader title="Wallet" />
-      <Async resources={[wallet, history]}>
+      <PageHeader title="Wallet" meta="Your CampusCash wallet balance in ₹ and the payouts credited when brands approve your content." />
+      <Async resources={[wallet, history]} skeleton={<SkeletonGroup><SkeletonKpiGrid count={1} /><SkeletonRow count={3} /></SkeletonGroup>}>
         {({ summary }, { transactions }) => (
           <div className="stack">
             <section className="balance" aria-label="Balance summary">

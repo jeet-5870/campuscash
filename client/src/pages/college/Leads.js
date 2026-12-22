@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Async, Badge, Button, ConfirmDialog, EmptyState, Field, Notice, Options, PageHeader } from '../../components/ui';
+import { Async, Badge, Button, ConfirmDialog, EmptyState, Field, Notice, Options, PageHeader, SkeletonRow } from '../../components/ui';
 import { useApi } from '../../hooks';
 import { api } from '../../services/api';
 import { formatDate, inr } from '../../utils';
@@ -84,9 +84,9 @@ export default function Leads() {
 
   return (
     <>
-      <PageHeader title="Student leads" />
+      <PageHeader title="Student leads" meta="Students who applied to your admission posts. Filter by post or status and mark them contacted or admitted." />
       <Notice message={notice} />
-      <Async resources={[resource]}>
+      <Async resources={[resource]} skeleton={<SkeletonRow count={5} />}>
         {({ applications }) => {
           const posts = [...new Map(applications.map((a) => [String(a.post_id), a.post_title]))];
           // A post with no applications still needs an option, or the select would show "All posts".

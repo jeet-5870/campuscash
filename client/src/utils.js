@@ -2,6 +2,8 @@ export const CITIES = ['Kanpur', 'Lucknow', 'Agra', 'Prayagraj', 'Varanasi', 'No
 export const CATEGORIES = ['Pharmacy', 'Nursing/Paramedical', 'BBA', 'BCA', 'Polytechnic', 'Diploma', 'UG'];
 export const CONTENT_TYPES = ['Instagram Reel', 'YouTube Short', 'Story', 'UGC Video'];
 export const TAGS = ['#Ad', '#PaidPartnership'];
+// The Capacitor Android app already has its own install, consent and sign-in surfaces.
+export const isNativeApp = Boolean(window.Capacitor?.isNativePlatform?.());
 
 const rupee = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 });
 export const inr = (amount) => rupee.format(amount || 0);
@@ -39,6 +41,12 @@ export const check = (values, rules) => Object.fromEntries(
     .map(([name, rule]) => [name, rule(values[name])])
     .filter(([, message]) => message),
 );
+
+// Wraps a useForm binding so an email is trimmed and lowercased as it is typed.
+export const lowercase = (bound) => ({
+  ...bound,
+  onChange: (event) => bound.onChange({ target: { value: event.target.value.toLowerCase().trim() } }),
+});
 
 export const optional = (rule) => (value) => (blank(value) ? undefined : rule(value));
 export const required = (value) => (blank(value) ? 'Required' : undefined);

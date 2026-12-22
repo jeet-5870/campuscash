@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ExternalLink } from 'lucide-react';
-import { Async, Badge, Button, Check, ConfirmDialog, EmptyState, Facts, Field, FormError, Modal, Notice, Options, PageHeader, Segmented, Stub } from '../../components/ui';
+import { Async, Badge, Button, Check, ConfirmDialog, EmptyState, Facts, Field, FormError, Modal, Notice, Options, PageHeader, Segmented, SkeletonRow, Stub } from '../../components/ui';
 import { useAction, useApi } from '../../hooks';
 import { api } from '../../services/api';
 import { applicationState, count, formatDate, inr, isPast } from '../../utils';
@@ -54,10 +54,10 @@ function ReviewDialog({ application, onClose, onDone }) {
         : <p className="hint">Requesting changes does not send a note. Contact the creator with details.</p>}
       <FormError error={error} />
       <div className="actions end">
-        <Button variant="secondary" pending={pending === 'changes'} disabled={expired || Boolean(pending)} onClick={requestChanges}>
+        <Button variant="secondary" pending={pending === 'changes'} pendingLabel="Sending…" disabled={expired || Boolean(pending)} onClick={requestChanges}>
           Request changes
         </Button>
-        <Button variant="success" pending={pending === 'approve'} disabled={!checked || Boolean(pending)} onClick={approve}>
+        <Button variant="success" pending={pending === 'approve'} pendingLabel="Approving…" disabled={!checked || Boolean(pending)} onClick={approve}>
           Approve and credit {inr(payout)}
         </Button>
       </div>
@@ -135,9 +135,9 @@ export default function Applicants() {
 
   return (
     <>
-      <PageHeader title="Applicants and content review" />
+      <PageHeader title="Applicants and content review" meta="Select student creators, then approve or request changes on the content they submit to your campaigns." />
       <Notice message={notice} />
-      <Async resources={[applications, campaigns]}>
+      <Async resources={[applications, campaigns]} skeleton={<SkeletonRow count={4} />}>
         {({ applications: all }, { campaigns: list }) => {
           const inCampaign = all.filter((a) => !campaignId || String(a.campaign_id) === campaignId);
           const visible = inCampaign

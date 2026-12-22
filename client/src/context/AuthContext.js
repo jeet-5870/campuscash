@@ -43,6 +43,7 @@ export function AuthProvider({ children }) {
     const { token, user, profile } = await api.post(path, body);
     tokenStore.set(token);
     setState({ ...SIGNED_OUT, user, profile });
+    return user;
   }, []);
 
   const value = useMemo(() => ({
@@ -50,7 +51,10 @@ export function AuthProvider({ children }) {
     logout,
     retry: restore,
     login: (body) => authenticate('/auth/login', body),
-    register: (body) => authenticate('/auth/register', body),
+    // Registering sends a verification email; the session starts only when the link is used.
+    register: (body) => api.post('/auth/register', body),
+    verifyEmail: (token) => authenticate('/auth/verify-email', { token }),
+    magicLogin: (token) => authenticate('/auth/magic-login', { token }),
   }), [state, logout, restore, authenticate]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

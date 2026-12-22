@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Async, Badge, Button, ConfirmDialog, EmptyState, Facts, Notice, PageHeader } from '../../components/ui';
+import { Async, Badge, Button, ConfirmDialog, EmptyState, Facts, Notice, PageHeader, SkeletonCard } from '../../components/ui';
 import { useApi } from '../../hooks';
 import { api } from '../../services/api';
 import { count, formatDate, inr, isPast, postState } from '../../utils';
@@ -20,11 +20,11 @@ export default function Posts() {
 
   return (
     <>
-      <PageHeader title="Admission posts">
+      <PageHeader title="Admission posts" meta="Your admission openings on CampusCash with fees, seats, benefits and the number of applications.">
         <Link className="btn btn-primary" to="/college/new">Post an opening</Link>
       </PageHeader>
       <Notice message={notice} />
-      <Async resources={[resource]}>
+      <Async resources={[resource]} skeleton={<SkeletonCard count={3} />}>
         {({ posts }) => (posts.length ? (
           <div className="grid">
             {posts.map((post) => {

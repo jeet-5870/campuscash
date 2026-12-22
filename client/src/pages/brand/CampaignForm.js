@@ -27,7 +27,16 @@ export default function CampaignForm() {
     RULES,
     async ({ disclosure_accepted: accepted, ...campaign }) => {
       await api.post('/campaigns', campaign);
-      navigate('/brand', { state: { notice: 'Campaign published.' } });
+      navigate('/thank-you', {
+        state: {
+          title: 'Campaign published',
+          message: `${campaign.title} is now open to student creators. Applicants will appear under Applicants.`,
+          primaryLabel: 'View my campaigns',
+          primaryTo: '/brand',
+          secondaryLabel: 'Create another campaign',
+          secondaryTo: '/brand/new',
+        },
+      });
     },
   );
   const { payout, creator_slots: slots, disclosure_tag: tag } = form.values;
@@ -35,7 +44,7 @@ export default function CampaignForm() {
 
   return (
     <>
-      <PageHeader title="Create campaign" />
+      <PageHeader title="Create campaign" meta="Publish a paid creator campaign with a brief, deliverables, a ₹ payout per creator and an ASCI disclosure." />
       <form className="panel" onSubmit={form.submit} noValidate>
         <Field label="Campaign title" {...form.bind('title')} />
         <Field label="Content type" as="select" {...form.bind('content_type')}>
@@ -77,7 +86,7 @@ export default function CampaignForm() {
         </fieldset>
         <FormError error={form.error} />
         <div className="actions">
-          <Button type="submit" pending={form.pending}>Publish campaign</Button>
+          <Button type="submit" pending={form.pending} pendingLabel="Publishing…">Publish campaign</Button>
           <Link className="btn btn-secondary" to="/brand">Cancel</Link>
         </div>
       </form>
