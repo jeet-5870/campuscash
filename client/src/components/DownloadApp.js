@@ -57,7 +57,7 @@ function Actions({ install, primary = true }) {
     <>
       {canSideload && (
         <a className={`btn ${primary ? 'btn-primary' : 'btn-secondary'}`} href={APK_URL} target="_blank" rel="noopener noreferrer">
-          <Smartphone size={18} aria-hidden="true" />Download Android App (.apk)
+          <Smartphone size={18} aria-hidden="true" />Download App
         </a>
       )}
       {install && (

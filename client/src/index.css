@@ -685,3 +685,13 @@ body { padding-bottom: var(--cookie-h, 0px); }
   .sticky-cta { display: none; }
   .cookie-banner.above-nav { bottom: 0; left: var(--sidebar); padding-inline: 32px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 }
+
+.update-banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px;
+  background: var(--info-tint); border-bottom: 1px solid var(--line); color: var(--text); font-size: .9375rem;
+}
+.update-banner > svg { flex: none; color: var(--link); }
+.update-banner p { flex: 1 1 220px; margin: 0; }
+.update-banner .btn { min-height: 40px; padding-block: 6px; }
+.update-forced { background: var(--warn-tint); }
+.update-forced > svg { color: var(--amber-text); }

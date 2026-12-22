@@ -40,7 +40,9 @@ jobs:
       - name: Build web app
         run: npm run build
         env:
-          REACT_APP_API_URL: https://api.campuscash.in
+          REACT_APP_API_URL: https://campuscash-api.onrender.com/api
+          # Repository variable APP_VERSION: the version this APK reports to the update check.
+          REACT_APP_VERSION: ${{ vars.APP_VERSION || '1.0.0' }}
           CI: 'false'
       # --no stops npx from fetching the unrelated "cap" package if the Capacitor CLI is missing.
       - run: npx --no cap sync android

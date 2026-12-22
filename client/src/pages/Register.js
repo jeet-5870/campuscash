@@ -104,7 +104,6 @@ export default function Register() {
             autoComplete="off"
             autoCapitalize="characters"
             placeholder="CC-XXXXXX"
-            hint="Only if a CampusCash campus agent invited you."
             {...form.bind('referral_code')}
           />
         )}

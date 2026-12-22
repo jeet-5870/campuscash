@@ -1002,6 +1002,30 @@ describe('apk download from a private repository', () => {
   });
 });
 
+describe('app version', () => {
+  const KEYS = ['LATEST_APP_VERSION', 'MIN_APP_VERSION', 'APP_RELEASE_NOTES', 'MAINTENANCE_MODE'];
+  const reset = () => KEYS.forEach((key) => delete process.env[key]);
+  beforeEach(reset);
+  after(reset);
+
+  it('defaults to 1.0.0 with no release notes', async () => {
+    assert.deepEqual(await call(200, 'get', '/api/version'), {
+      latestVersion: '1.0.0', minVersion: '1.0.0', releaseNotes: '', downloadUrl: '/api/download/apk',
+    });
+  });
+
+  it('reads the environment, ignores blank values and stays reachable in maintenance', async () => {
+    process.env.LATEST_APP_VERSION = ' 1.4.0 ';
+    process.env.MIN_APP_VERSION = '   ';
+    process.env.APP_RELEASE_NOTES = 'Faster wallet.';
+    process.env.MAINTENANCE_MODE = 'true';
+    const body = await call(200, 'get', '/api/version');
+    assert.equal(body.latestVersion, '1.4.0');
+    assert.equal(body.minVersion, '1.0.0');
+    assert.equal(body.releaseNotes, 'Faster wallet.');
+  });
+});
+
 describe('maintenance mode', () => {
   const MESSAGE = "CampusCash is undergoing scheduled maintenance. We'll be back shortly.";
   const on = (message) => {

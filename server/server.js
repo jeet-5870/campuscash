@@ -27,10 +27,22 @@ app.get('/api/health', async (req, res) => {
   res.json(maintenance() ? { status: 'maintenance', maintenance: true, message: maintenanceMessage() } : { status: 'ok' });
 });
 
+// Public and exempt from maintenance, so an outdated app can still learn it must update.
+app.get('/api/version', (req, res) => {
+  const env = (name, fallback) => (process.env[name] || '').trim() || fallback;
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json({
+    latestVersion: env('LATEST_APP_VERSION', '1.0.0'),
+    minVersion: env('MIN_APP_VERSION', '1.0.0'),
+    releaseNotes: env('APP_RELEASE_NOTES', ''),
+    downloadUrl: '/api/download/apk',
+  });
+});
+
 // Admins keep login, session restore and /api/admin/* so they can reach /admin and inspect the system.
 const MAINTENANCE_OPEN = /^\/(auth\/(login|me)|admin(\/.*)?)$/;
 app.use('/api', (req, res, next) => {
-  if (!maintenance() || req.path === '/health' || MAINTENANCE_OPEN.test(req.path)) return next();
+  if (!maintenance() || req.path === '/health' || req.path === '/version' || MAINTENANCE_OPEN.test(req.path)) return next();
   res.setHeader('Retry-After', '300');
   return res.status(503).json({ error: maintenanceMessage(), maintenance: true });
 });

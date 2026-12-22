@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import CookieBanner from './components/CookieBanner';
+import UpdateBanner from './components/UpdateBanner';
 import Layout, { PublicShell } from './components/Layout';
 import { Button, ErrorState, Loading } from './components/ui';
 import { useAuth } from './context/AuthContext';
@@ -111,6 +112,7 @@ function Screens() {
 export default function App() {
   return (
     <>
+      <UpdateBanner />
       <Screens />
       <CookieBanner />
     </>

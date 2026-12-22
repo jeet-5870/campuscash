@@ -87,7 +87,7 @@ export default function Footer() {
           <div>
             <Link className="brand" to="/" onClick={toTop} aria-label="CampusCash home"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></Link>
             <p><strong>Your Admission. Your Benefit. — Get Benefits • Earn • Grow</strong></p>
-            <p className="muted">Connecting students, colleges, and brands across Uttar Pradesh &amp; India</p>
+            <p className="muted">Connecting students, colleges, and brands across India</p>
             <DownloadApp variant="footer" />
           </div>
           <nav aria-labelledby="footer-platform">
