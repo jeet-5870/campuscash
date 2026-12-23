@@ -79,6 +79,7 @@ router.get('/', optionalAuth, async (req, res) => {
     [v.today(), q.city, q.content_type, q.min_payout, q.q],
   );
   res.vary('Authorization');
+  res.set('Cache-Control', req.user ? 'private, no-store' : 'public, max-age=30, s-maxage=60');
   res.json({
     campaigns: req.user
       ? campaigns.map(withNotice)
@@ -175,7 +176,7 @@ router.post('/applications/:id/submit', requireRole('student'), async (req, res)
       [id, req.user.id],
     );
     if (!row) throw new v.HttpError(404, 'Application not found');
-    if (row.status !== 'Selected') throw new v.HttpError(409, `Cannot submit content while status is ${row.status}`);
+    if (row.status !== 'Selected') throw new v.HttpError(409, `You can't submit content while your application is ${row.status}.`);
     if (row.deadline < v.today()) throw new v.HttpError(409, 'The submission deadline has passed');
     await tx.run(
       `UPDATE campaign_applications SET status = 'Submitted', content_url = ?, disclosure_confirmed = 1,
@@ -200,7 +201,7 @@ router.patch('/applications/:id/status', requireRole('brand'), async (req, res) 
     const row = await findForBrand(tx, id, req.user.id);
     const requestingChanges = row.status === 'Submitted' && status === 'Selected';
     if (row.status !== 'Applied' && !requestingChanges) {
-      throw new v.HttpError(409, `Cannot change status from ${row.status} to ${status}`);
+      throw new v.HttpError(409, `This application is already ${row.status} and can't be moved to ${status}.`);
     }
     if (status === 'Selected' && row.deadline < v.today()) {
       throw new v.HttpError(409, 'The campaign deadline has passed');
@@ -236,7 +237,7 @@ router.post('/applications/:id/approve', requireRole('brand'), async (req, res) 
   // Status change and wallet credit commit together or not at all.
   const result = await db.transaction(async (tx) => {
     const row = await findForBrand(tx, id, req.user.id);
-    if (row.status !== 'Submitted') throw new v.HttpError(409, `Cannot approve while status is ${row.status}`);
+    if (row.status !== 'Submitted') throw new v.HttpError(409, `This submission can't be approved while it is ${row.status}.`);
     await tx.run(
       "UPDATE campaign_applications SET status = 'Approved', approved_at = CURRENT_TIMESTAMP WHERE id = ?",
       [id],

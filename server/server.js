@@ -4,17 +4,39 @@ const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 const express = require('express');
+const compression = require('compression');
 const cors = require('cors');
+const rateLimit = require('express-rate-limit');
 const db = require('./db');
 const { ensureAdmin } = require('./middleware/auth');
+const { HttpError } = require('./middleware/validate');
 const logger = require('./utils/logger');
 
 const app = express();
 // Behind Render's proxy, req.ip is the proxy unless this is set (e.g. TRUST_PROXY=1).
 if (process.env.TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.TRUST_PROXY) ? Number(process.env.TRUST_PROXY) : process.env.TRUST_PROXY);
+app.use(compression());
 app.use(cors({ origin: (process.env.CLIENT_ORIGIN || 'http://localhost:3000').split(',') }));
 app.use(express.json({ limit: '50kb' }));
 app.use(logger.access);
+
+// Off under NODE_ENV=test so the suite's many requests share one IP; a test opts in with RATE_LIMIT_TEST=true.
+const limiting = () => process.env.NODE_ENV !== 'test' || process.env.RATE_LIMIT_TEST === 'true';
+const limiter = (windowMs, limit, extra = {}) => rateLimit({
+  windowMs,
+  limit,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  skip: (req) => !limiting() || (extra.skip ? extra.skip(req) : false),
+  handler: (req, res) => res.status(429).json({ error: 'Too many tries. Please wait a minute and try again.' }),
+});
+const apiLimiter = limiter(60_000, 120, { skip: (req) => req.path === '/health' });
+// One shared budget for everything that sends email or checks a password, so the endpoints cannot be mixed to dodge it.
+const authLimiter = limiter(15 * 60_000, 10, { skip: (req) => req.method !== 'POST' });
+const AUTH_LIMITED = ['login', 'register', 'magic-link', 'resend-verification', 'forgot-password'];
+app.locals.limiters = { apiLimiter, authLimiter };
+app.use('/api', apiLimiter);
+AUTH_LIMITED.forEach((name) => app.use(`/api/auth/${name}`, authLimiter));
 
 // Read per request so the flag can be flipped by restarting with a new env value, and tests can toggle it.
 const maintenance = () => process.env.MAINTENANCE_MODE === 'true';
@@ -120,7 +142,9 @@ app.use('/api/notifications', require('./routes/notifications'));
 app.use('/api/agent', require('./routes/agent'));
 app.use('/api/admin', require('./routes/admin'));
 
-app.use((req, res) => res.status(404).json({ error: 'Route not found' }));
+app.use((req, res) => res.status(404).json({ error: "We couldn't find what you're looking for." }));
+
+const GENERIC_ERROR = 'Something went wrong on our side. Please try again in a moment.';
 
 app.use((err, req, res, next) => {
   if (res.headersSent) return next(err);
@@ -131,12 +155,15 @@ app.use((err, req, res, next) => {
     return res.status(409).json({ error });
   }
   const status = err.status || 500;
-  if (status >= 500) {
-    console.error(err);
-    logger.error(logger.route(req), err, { status, userId: req.user?.id ?? null, ip: req.ip });
+  const planned = err instanceof HttpError;
+  // Technical detail (stack, Postgres code, parser message) goes to error.log only; users get a plain sentence.
+  if (status >= 500 || !planned) {
+    if (status >= 500) console.error(err);
+    logger.error(logger.route(req), err, { status, code: err.code, userId: req.user?.id ?? null, ip: req.ip });
   }
-  const error = err.type === 'entity.parse.failed' ? 'Malformed JSON body' : err.message;
-  return res.status(status).json({ error: status >= 500 ? 'Something went wrong' : error, fields: err.fields });
+  if (planned) return res.status(status).json({ error: err.message, fields: err.fields });
+  if (status === 413) return res.status(413).json({ error: 'That is too large to send. Please shorten it and try again.' });
+  return res.status(status >= 500 ? 500 : 400).json({ error: GENERIC_ERROR });
 });
 
 // Only a database with no users is filled, so existing data is never touched or wiped.

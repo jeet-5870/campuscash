@@ -27,7 +27,7 @@ const ROLE_LINKS = {
   ],
   college: [['/college', 'Admission Posts'], ['/college/new', 'Create Post'], ['/college/leads', 'Student Leads']],
   brand: [['/brand', 'My Campaigns'], ['/brand/new', 'Create Campaign'], ['/brand/applicants', 'Creator Applicants']],
-  agent: [['/agent', 'Agent Dashboard']],
+  agent: [['/agent', 'Partner Dashboard']],
   admin: [
     ['/admin', 'Admin Overview'], ['/admin/users', 'Users & Verification'],
     ['/admin/listings', 'Posts & Campaigns'], ['/admin/system', 'System & Server'],
@@ -85,9 +85,9 @@ export default function Footer() {
       <footer className="site-footer">
         <div className="footer-columns">
           <div>
-            <Link className="brand" to="/" onClick={toTop} aria-label="CampusCash home"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></Link>
+            <span className="brand"><img src="/logo.jpeg" alt="" className="brand-logo" /><span className="brand-name">Campus<b>Cash</b></span></span>
             <p><strong>Your Admission. Your Benefit. — Get Benefits • Earn • Grow</strong></p>
-            <p className="muted">Connecting students, colleges, and brands across India</p>
+            <p className="muted">Connecting students, colleges, and brands across Uttar Pradesh &amp; India</p>
             <DownloadApp variant="footer" />
           </div>
           <nav aria-labelledby="footer-platform">

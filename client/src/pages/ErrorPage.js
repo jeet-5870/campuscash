@@ -3,22 +3,23 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, House, LayoutDashboard, LockKeyhole, RotateCw, SearchX, TriangleAlert } from 'lucide-react';
 import { Button } from '../components/ui';
 import usePageMeta from '../hooks/usePageMeta';
+import { ROLE_LABELS } from '../utils';
 
 const SCREENS = {
   403: {
     Icon: LockKeyhole,
     title: 'Access restricted',
-    message: ({ area, role }) => `This page is for ${area} accounts. You are signed in with ${role === 'admin' ? 'an' : 'a'} ${role} account.`,
+    message: ({ area, role }) => `You don't have access to this page. It is for ${ROLE_LABELS[area].toLowerCase()} accounts, and you are signed in with ${role === 'admin' ? 'an' : 'a'} ${ROLE_LABELS[role].toLowerCase()} account.`,
   },
   404: {
     Icon: SearchX,
     title: 'Page not found',
-    message: () => 'The address may be mistyped, or the page may have moved.',
+    message: () => "We couldn't find what you're looking for. The address may be mistyped, or the page may have moved.",
   },
   500: {
     Icon: TriangleAlert,
     title: 'Something went wrong',
-    message: () => 'CampusCash ran into an unexpected problem. Reload the app to continue.',
+    message: () => 'Something went wrong on our side. Please try again in a moment.',
   },
 };
 
@@ -66,7 +67,7 @@ export default function ErrorPage({ code, home, area, role }) {
 
   return (
     <div className={`error-page error-${code}`}>
-      <header><span className="brand"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></span></header>
+      <header><span className="brand"><img src="/logo.jpeg" alt="" className="brand-logo" /><span className="brand-name">Campus<b>Cash</b></span></span></header>
       <main ref={ref} tabIndex={-1} aria-labelledby="error-title">
         <div className="error-code" aria-hidden="true">
           <Icon size={40} />

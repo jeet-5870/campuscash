@@ -51,10 +51,10 @@ const ROLES = [
     'Select student creators',
     'Approve content or request changes',
   ]],
-  ['agent', UserPlus, 'Agents', 'Register as an agent', [
+  ['agent', UserPlus, 'Partners', 'Register as a partner', [
     'Onboard colleges and brands onto CampusCash',
     'Track the accounts you have referred',
-    'Work from one agent dashboard',
+    'Work from one partner dashboard',
   ]],
 ];
 
@@ -377,7 +377,7 @@ export default function Landing() {
         <DownloadApp />
 
         <section className="band" aria-labelledby="roles-title">
-          <h2 id="roles-title">Built for students, colleges, brands and agents</h2>
+          <h2 id="roles-title">Built for students, colleges, brands and partners</h2>
           <div className="columns roles">
             {ROLES.map(([role, Icon, title, action, abilities]) => (
               <article key={role} className="card role">

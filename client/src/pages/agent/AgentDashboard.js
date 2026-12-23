@@ -160,7 +160,7 @@ export default function AgentDashboard() {
 
   return (
     <>
-      <PageHeader title="Agent dashboard" description="Bring students, colleges and brands onto CampusCash and track who has joined." />
+      <PageHeader title="Partner dashboard" description="Bring students, colleges and brands onto CampusCash and track who has joined." />
       <Async resources={[overview, referrals]} skeleton={<SkeletonGroup><SkeletonKpiGrid count={3} /><SkeletonRow count={3} /></SkeletonGroup>}>
         {({ agent, counts }, { referrals: rows }) => (
           <div className="stack">

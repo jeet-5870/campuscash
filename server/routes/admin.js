@@ -40,7 +40,7 @@ const CAMPAIGN_SELECT = `SELECT c.*, b.company_name, u.is_active AS owner_active
 
 function readChanges(body, rules) {
   const changes = v.validate(body, rules, { partial: true });
-  if (!Object.keys(changes).length) throw new v.HttpError(400, 'No editable fields provided');
+  if (!Object.keys(changes).length) throw new v.HttpError(400, 'Nothing to save yet. Change a field and try again.');
   return changes;
 }
 
@@ -71,6 +71,38 @@ router.get('/overview', async (req, res) => {
     [v.today()],
   );
   res.json({ overview });
+});
+
+const MONTH = (column) => `to_char(date_trunc('month', ${column} AT TIME ZONE 'Asia/Kolkata'), 'YYYY-MM')`;
+
+router.get('/analytics', async (req, res) => {
+  const [signups, admissions, submissions, credited, proof, totals] = await Promise.all([
+    db.all(`SELECT ${MONTH('created_at')} AS month, role, COUNT(*) AS count
+            FROM users WHERE role != 'admin' GROUP BY 1, 2 ORDER BY 1, 2`),
+    db.all(`SELECT ${MONTH('created_at')} AS month, status, COUNT(*) AS count
+            FROM admission_applications GROUP BY 1, 2 ORDER BY 1, 2`),
+    db.all(`SELECT ${MONTH('applied_at')} AS month, status, COUNT(*) AS count
+            FROM campaign_applications WHERE status IN ('Submitted', 'Approved', 'Rejected')
+            GROUP BY 1, 2 ORDER BY 1, 2`),
+    db.all(`SELECT ${MONTH('created_at')} AS month, SUM(amount) AS amount
+            FROM wallet_transactions WHERE type = 'credit' GROUP BY 1 ORDER BY 1`),
+    db.all(`SELECT c.title AS campaign_title, b.company_name AS brand_name, u.name AS student_name,
+              s.city, s.instagram_handle, a.content_url, c.payout, c.disclosure_tag, a.approved_at
+            FROM campaign_applications a
+            JOIN campaigns c ON c.id = a.campaign_id
+            JOIN brand_profiles b ON b.user_id = c.brand_id
+            JOIN student_profiles s ON s.user_id = a.student_id
+            JOIN users u ON u.id = a.student_id
+            WHERE a.status = 'Approved'
+            ORDER BY a.approved_at DESC NULLS LAST, a.id DESC`),
+    db.get(`SELECT
+              (SELECT COUNT(*) FROM users WHERE role != 'admin') AS users,
+              (SELECT COUNT(*) FROM admission_applications) AS admission_applications,
+              (SELECT COUNT(*) FROM campaign_applications WHERE status IN ('Submitted', 'Approved')) AS submissions,
+              (SELECT COUNT(*) FROM campaign_applications WHERE status = 'Approved') AS approved,
+              (SELECT COALESCE(SUM(amount), 0) FROM wallet_transactions WHERE type = 'credit') AS total_credited`),
+  ]);
+  res.json({ totals, signups, admissions, submissions, credited, proof });
 });
 
 router.get('/system', async (req, res) => {
@@ -140,6 +172,8 @@ router.patch('/users/:id', async (req, res) => {
   const user = await db.transaction(async (tx) => {
     const current = await tx.get('SELECT * FROM users WHERE id = ?', [id]);
     if (!current) throw new v.HttpError(404, 'Account not found');
+    // Reactivating a deleted account would bypass the owner's undo window.
+    if (changes.is_active !== undefined && current.deleted_at) throw new v.HttpError(409, 'This account was deleted by its owner');
     // Two admins suspending each other could otherwise leave nobody able to sign in.
     if (changes.is_active === 0 && current.role === 'admin') {
       throw new v.HttpError(409, 'Admin accounts cannot be suspended');

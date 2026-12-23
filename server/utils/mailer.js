@@ -81,4 +81,19 @@ function sendMagicLinkEmail({ name, email }, token) {
   });
 }
 
-module.exports = { sendVerificationEmail, sendMagicLinkEmail, outbox };
+function sendPasswordResetEmail({ name, email }, token) {
+  const link = `${appUrl()}/reset-password?token=${token}`;
+  return send({
+    to: email,
+    subject: 'Reset your CampusCash password',
+    link,
+    text: `Hi ${name}, choose a new CampusCash password: ${link}\nThis link works once and expires in 30 minutes. If you did not ask for it, ignore this email and your password stays the same.`,
+    html: page({
+      name, heading: 'Reset your password', intro: 'use this one-time link to choose a new password.',
+      action: 'Reset password', url: link,
+      note: 'This link works once and expires in 30 minutes. If you did not ask for it, you can ignore this email and your password stays the same.',
+    }),
+  });
+}
+
+module.exports = { sendVerificationEmail, sendMagicLinkEmail, sendPasswordResetEmail, outbox };

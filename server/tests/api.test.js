@@ -269,7 +269,7 @@ describe('campaign flow and wallet integrity', () => {
     await call(200, 'post', url, { as: 'brand' });
     const { balance } = await wallet();
     const { error } = await call(409, 'post', url, { as: 'brand' });
-    assert.equal(error, 'Cannot approve while status is Approved');
+    assert.equal(error, "This submission can't be approved while it is Approved.");
     assert.equal((await wallet()).balance, balance);
     assert.equal((await credits(id)).length, 1);
   });
@@ -1453,5 +1453,377 @@ describe('email verification and magic links', () => {
     assert.match(lines, /magic login success/);
     assert.match(lines, /magic_login failed: invalid or expired token/);
     assert.ok(!lines.includes(token));
+  });
+});
+
+describe('password reset and profile editing', () => {
+  const newEmail = () => `r-${crypto.randomBytes(5).toString('hex')}@example.com`;
+  const post = (status, url, body, token) => call(status, 'post', `/api/auth/${url}`, { body, token });
+  const patch = (status, url, body, token) => call(status, 'patch', `/api/auth/${url}`, { body, token });
+  const account = async (changes) => {
+    const email = newEmail();
+    const session = await signUp({ role: 'student', name: 'Reset Me', email, password: 'Secret@123', city: 'Agra', ...changes });
+    return { email, ...session };
+  };
+  const requestReset = async (email) => {
+    const mark = mailer.outbox.length;
+    await post(200, 'forgot-password', { email });
+    return tokenIn(await mailTo(email, mark));
+  };
+  const login = (status, email, password) => post(status, 'login', { email, password });
+
+  it('emails a single-use link, stores only its hash and answers generically', async () => {
+    const { email } = await account();
+    const mark = mailer.outbox.length;
+    const body = await post(200, 'forgot-password', { email: ` ${email.toUpperCase()} ` });
+    const mail = await mailTo(email, mark);
+    assert.match(mail.link, /^http:\/\/localhost:3000\/reset-password\?token=[\w-]{43}$/);
+    const row = await db.get(
+      `SELECT t.token_hash, t.expires_at > now() AS live FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE u.email = ? AND t.purpose = 'reset_password'`,
+      [email],
+    );
+    assert.equal(row.token_hash, crypto.createHash('sha256').update(tokenIn(mail)).digest('hex'));
+    assert.ok(row.live);
+    const unknown = await post(200, 'forgot-password', { email: 'nobody-here@example.com' });
+    assert.deepEqual(unknown, body);
+    assert.equal(mailer.outbox.filter((m) => m.to === 'nobody-here@example.com').length, 0);
+    await post(400, 'forgot-password', { email: 'not-an-email' });
+  });
+
+  it('resets the password once and rejects the link afterwards', async () => {
+    const { email } = await account();
+    const token = await requestReset(email);
+    await post(400, 'reset-password', { token, password: 'short' });
+    await post(200, 'reset-password', { token, password: 'Brand-new-1' });
+    await login(401, email, 'Secret@123');
+    await login(200, email, 'Brand-new-1');
+    const again = await send('post', '/api/auth/reset-password', { body: { token, password: 'Another-pass-2' } });
+    assert.equal(again.status, 400);
+    await login(200, email, 'Brand-new-1');
+  });
+
+  it('rejects expired, unknown and wrong-purpose tokens', async () => {
+    const { email } = await account();
+    const token = await requestReset(email);
+    await db.exec(`UPDATE auth_tokens SET expires_at = now() - INTERVAL '1 minute' WHERE user_id = (SELECT id FROM users WHERE email = '${email}') AND purpose = 'reset_password'`);
+    await post(400, 'reset-password', { token, password: 'Brand-new-1' });
+    await post(400, 'reset-password', { token: 'x'.repeat(43), password: 'Brand-new-1' });
+    const magic = mailer.outbox.length;
+    await post(200, 'magic-link', { email });
+    const magicToken = tokenIn(await mailTo(email, magic));
+    await post(400, 'reset-password', { token: magicToken, password: 'Brand-new-1' });
+    await login(200, email, 'Secret@123');
+  });
+
+  it('lets only one of two concurrent resets win', async () => {
+    const { email } = await account();
+    const token = await requestReset(email);
+    const results = await Promise.all(['First-pass-1', 'Second-pass-2'].map((password) => send('post', '/api/auth/reset-password', { body: { token, password } })));
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 400]);
+  });
+
+  it('sends nothing to unverified or suspended accounts and blocks a suspended reset', async () => {
+    const unverified = newEmail();
+    await call(201, 'post', '/api/auth/register', { body: { role: 'student', name: 'Pending', email: unverified, password: 'Secret@123', city: 'Agra' } });
+    const mark = mailer.outbox.length;
+    await post(200, 'forgot-password', { email: unverified });
+    const suspended = await account();
+    const token = await requestReset(suspended.email);
+    await db.run('UPDATE users SET is_active = 0 WHERE email = ?', [suspended.email]);
+    await post(200, 'forgot-password', { email: suspended.email });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(mailer.outbox.slice(mark).filter((m) => m.to === unverified && /reset/.test(m.link)).length, 0);
+    await post(403, 'reset-password', { token, password: 'Brand-new-1' });
+  });
+
+  it('keeps tokens out of the auth log', async () => {
+    const { email } = await account();
+    const token = await requestReset(email);
+    await post(200, 'reset-password', { token, password: 'Brand-new-1' });
+    const lines = (await logger.tail('auth', 500)).join('\n');
+    assert.match(lines, /password reset requested/);
+    assert.ok(!lines.includes(token));
+  });
+
+  it('changes the password with field errors instead of a 401', async () => {
+    const { email, token } = await account();
+    const wrong = await send('patch', '/api/auth/password', { token, body: { current_password: 'Nope-nope-1', new_password: 'Brand-new-1' } });
+    assert.equal(wrong.status, 400);
+    assert.ok(wrong.body.fields.current_password);
+    const same = await send('patch', '/api/auth/password', { token, body: { current_password: 'Secret@123', new_password: 'Secret@123' } });
+    assert.equal(same.status, 400);
+    assert.ok(same.body.fields.new_password);
+    await patch(400, 'password', { current_password: 'Secret@123', new_password: 'short' }, token);
+    await call(401, 'patch', '/api/auth/password', { body: { current_password: 'a', new_password: 'Brand-new-1' } });
+    await patch(200, 'password', { current_password: 'Secret@123', new_password: 'Brand-new-1' }, token);
+    await login(200, email, 'Brand-new-1');
+  });
+
+  it('edits role-specific profile fields and ignores privileged ones', async () => {
+    const { token, user } = await account();
+    const body = await patch(200, 'profile', {
+      name: 'New Name', phone: '9876543210', city: 'Lucknow', education_level: '12th', instagram_handle: 'new_handle', followers_count: 1200,
+      role: 'admin', email: 'evil@example.com', email_verified: 0, is_active: 0, verified: 1, college_name: 'Hacked',
+    }, token);
+    assert.equal(body.user.name, 'New Name');
+    assert.equal(body.user.phone, '9876543210');
+    assert.equal(body.user.role, 'student');
+    assert.equal(body.user.email, user.email);
+    assert.equal(body.profile.city, 'Lucknow');
+    assert.equal(body.profile.followers_count, 1200);
+    const row = await db.get('SELECT role, email_verified, is_active FROM users WHERE id = ?', [user.id]);
+    assert.deepEqual({ ...row }, { role: 'student', email_verified: true, is_active: 1 });
+    const partial = await patch(200, 'profile', { city: 'Kanpur' }, token);
+    assert.equal(partial.user.name, 'New Name');
+    assert.equal(partial.profile.instagram_handle, 'new_handle');
+    assert.equal(partial.profile.city, 'Kanpur');
+  });
+
+  it('validates profile input and rejects empty edits', async () => {
+    const { token } = await account();
+    const res = await send('patch', '/api/auth/profile', { token, body: { phone: '123', followers_count: -4 } });
+    assert.equal(res.status, 400);
+    assert.ok(res.body.fields.phone && res.body.fields.followers_count);
+    await patch(400, 'profile', {}, token);
+    await call(401, 'patch', '/api/auth/profile', { body: { name: 'Anon' } });
+  });
+
+  it('edits college, brand and agent profiles but never their verification', async () => {
+    const edited = await call(200, 'patch', '/api/auth/profile', { as: 'college', body: { college_name: 'Renamed College', verified: 0, city: 'Agra' } });
+    assert.equal(edited.profile.college_name, 'Renamed College');
+    assert.equal(edited.profile.verified, 1);
+    const brand = await call(200, 'patch', '/api/auth/profile', { as: 'brand', body: { company_name: 'Renamed Brand', industry: 'Retail' } });
+    assert.equal(brand.profile.company_name, 'Renamed Brand');
+    const agent = await call(200, 'patch', '/api/auth/profile', { as: 'agent', body: { city: 'Agra', followers_count: 9 } });
+    assert.equal(agent.profile.city, 'Agra');
+    assert.equal(agent.profile.followers_count, undefined);
+    const admin = await call(200, 'patch', '/api/auth/profile', { as: 'admin', body: { name: 'Site Admin' } });
+    assert.equal(admin.user.name, 'Site Admin');
+  });
+});
+
+describe('rate limiting and caching', () => {
+  const http = require('node:http');
+  let server;
+  let base;
+  const fire = (url, options) => fetch(`${base}${url}`, options);
+  const resetLimiters = () => {
+    for (const limiter of Object.values(app.locals.limiters)) {
+      ['::ffff:127.0.0.1', '127.0.0.1', '::1', undefined].forEach((ip) => limiter.resetKey(ip));
+    }
+  };
+  before(async () => {
+    server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+  after(() => new Promise((resolve) => server.close(resolve)));
+  beforeEach(() => { delete process.env.RATE_LIMIT_TEST; resetLimiters(); });
+  after(() => { delete process.env.RATE_LIMIT_TEST; resetLimiters(); });
+
+  const login = (body = { email: ACCOUNTS.student, password: 'wrong-password' }) => fire('/api/auth/login', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  it('is off under NODE_ENV=test unless enabled explicitly', async () => {
+    for (let i = 0; i < 15; i += 1) assert.notEqual((await login()).status, 429);
+  });
+
+  it('answers the 11th auth attempt in 15 minutes with 429 JSON', async () => {
+    process.env.RATE_LIMIT_TEST = 'true';
+    for (let i = 0; i < 10; i += 1) assert.equal((await login()).status, 401);
+    const blocked = await login();
+    assert.equal(blocked.status, 429);
+    assert.deepEqual(await blocked.json(), { error: 'Too many tries. Please wait a minute and try again.' });
+  });
+
+  it('shares the auth budget across endpoints but ignores GET requests', async () => {
+    process.env.RATE_LIMIT_TEST = 'true';
+    const forgot = () => fire('/api/auth/forgot-password', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'nobody@example.com' }) });
+    for (let i = 0; i < 10; i += 1) assert.equal((await forgot()).status, 200);
+    assert.equal((await forgot()).status, 429);
+    assert.equal((await login()).status, 429);
+    assert.notEqual((await fire('/api/admissions')).status, 429);
+  });
+
+  it('caps general API traffic at 120 requests a minute but never health checks', async () => {
+    process.env.RATE_LIMIT_TEST = 'true';
+    for (let i = 0; i < 120; i += 1) assert.equal((await fire('/api/version')).status, 200);
+    assert.equal((await fire('/api/version')).status, 429);
+    assert.equal((await fire('/api/health')).status, 200);
+  });
+
+  it('caches anonymous listings briefly and never caches signed-in ones', async () => {
+    for (const url of ['/api/admissions', '/api/campaigns']) {
+      const anon = await fire(url);
+      assert.equal(anon.status, 200);
+      assert.equal(anon.headers.get('cache-control'), 'public, max-age=30, s-maxage=60');
+      assert.match(anon.headers.get('vary'), /Authorization/i);
+      const signed = await fire(url, { headers: { Authorization: `Bearer ${tokens.student}` } });
+      assert.equal(signed.status, 200);
+      assert.equal(signed.headers.get('cache-control'), 'private, no-store');
+    }
+  });
+});
+
+describe('admin analytics', () => {
+  it('is admin-only', async () => {
+    await call(401, 'get', '/api/admin/analytics');
+    for (const as of ['student', 'college', 'brand', 'agent']) await call(403, 'get', '/api/admin/analytics', { as });
+  });
+
+  it('reports breakdowns and the content proof list', async () => {
+    await call(200, 'post', `/api/campaigns/applications/${await createSubmission()}/approve`, { as: 'brand' });
+    const data = await call(200, 'get', '/api/admin/analytics', { as: 'admin' });
+    assert.ok(data.totals.users > 0);
+    for (const key of ['signups', 'admissions', 'submissions', 'credited', 'proof']) assert.ok(Array.isArray(data[key]), key);
+    assert.ok(data.signups.every((row) => /^\d{4}-\d{2}$/.test(row.month) && row.role !== 'admin'));
+    assert.equal(data.totals.total_credited, data.credited.reduce((sum, row) => sum + row.amount, 0));
+    for (const row of data.proof) {
+      for (const key of ['campaign_title', 'brand_name', 'student_name', 'city', 'instagram_handle', 'content_url', 'payout', 'disclosure_tag', 'approved_at']) assert.ok(key in row, key);
+      assert.match(row.disclosure_tag, /^#(Ad|PaidPartnership)$/);
+    }
+    assert.equal(data.proof.length, data.totals.approved);
+  });
+});
+
+describe('account deletion with undo', () => {
+  const jwt = require('jsonwebtoken');
+  const fresh = async () => {
+    const email = `del-${crypto.randomBytes(5).toString('hex')}@example.com`;
+    const session = await signUp({ role: 'student', name: 'Delete Me', email, password: 'Secret@123', city: 'Agra' });
+    return { email, ...session };
+  };
+  const remove = (status, token) => call(status, 'delete', '/api/auth/account', { token });
+  const restore = (status, undoToken) => call(status, 'post', '/api/auth/account/restore', { body: { undoToken } });
+  const state = (id) => db.get('SELECT is_active, deleted_at FROM users WHERE id = ?', [id]);
+
+  it('soft-deletes the account, ends access and audits it', async () => {
+    const { email, token, user } = await fresh();
+    const body = await remove(200, token);
+    assert.equal(body.message, 'Your account has been deleted.');
+    assert.ok(body.undoToken);
+    const row = await state(user.id);
+    assert.equal(row.is_active, 0);
+    assert.ok(row.deleted_at);
+    assert.equal((await send('get', '/api/auth/me', { token })).status, 403);
+    const login = await send('post', '/api/auth/login', { body: { email, password: 'Secret@123' } });
+    assert.equal(login.status, 403);
+    assert.equal(login.body.error, 'This account has been deleted.');
+    assert.equal((await send('post', '/api/auth/login', { body: { email, password: 'wrong-pass-1' } })).status, 401);
+    assert.match((await logger.tail('audit', 200)).join('\n'), /account deleted by owner/);
+    const mark = mailer.outbox.length;
+    await call(200, 'post', '/api/auth/magic-link', { body: { email } });
+    await call(200, 'post', '/api/auth/forgot-password', { body: { email } });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(mailer.outbox.length, mark);
+    await remove(401, undefined);
+  });
+
+  it('restores with the undo token and signs the user straight back in', async () => {
+    const { token, user } = await fresh();
+    const { undoToken } = await remove(200, token);
+    const back = await restore(200, undoToken);
+    assert.equal(back.user.id, user.id);
+    assert.equal((await call(200, 'get', '/api/auth/me', { token: back.token })).user.id, user.id);
+    const row = await state(user.id);
+    assert.equal(row.is_active, 1);
+    assert.equal(row.deleted_at, null);
+    assert.match((await logger.tail('audit', 200)).join('\n'), /account restored by owner/);
+    await restore(400, undoToken);
+  });
+
+  it('rejects invalid, expired, wrong-purpose and stale undo tokens', async () => {
+    const { token, user } = await fresh();
+    const { undoToken } = await remove(200, token);
+    const sign = (claims, options) => jwt.sign(claims, process.env.JWT_SECRET, { algorithm: 'HS256', subject: String(user.id), ...options });
+    const message = "The undo period has ended, so this account can't be restored.";
+    for (const bad of ['garbage', sign({ purpose: 'undo_delete' }, { expiresIn: -10 }), sign({}, { expiresIn: '1h' }), jwt.sign({ purpose: 'undo_delete' }, 'x'.repeat(40), { subject: String(user.id) })]) {
+      const res = await send('post', '/api/auth/account/restore', { body: { undoToken: bad } });
+      assert.equal(res.status, 400);
+      assert.equal(res.body.error, message);
+    }
+    await call(400, 'post', '/api/auth/account/restore', { body: {} });
+    await db.run("UPDATE users SET deleted_at = now() + INTERVAL '1 minute' WHERE id = ?", [user.id]);
+    await restore(400, undoToken);
+    assert.equal((await state(user.id)).is_active, 0);
+  });
+
+  it('never lets an undo token act as a session', async () => {
+    const { token } = await fresh();
+    const { undoToken } = await remove(200, token);
+    const res = await send('get', '/api/auth/me', { token: undoToken });
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error, 'Your session ended. Please sign in again.');
+  });
+
+  it('keeps admins undeletable and deleted accounts unreactivatable by admins', async () => {
+    await call(403, 'delete', '/api/auth/account', { as: 'admin' });
+    const { token, user } = await fresh();
+    await remove(200, token);
+    await call(409, 'patch', `/api/admin/users/${user.id}`, { as: 'admin', body: { is_active: 1 } });
+    assert.equal((await state(user.id)).is_active, 0);
+  });
+});
+
+describe('friendly error messages', () => {
+  const http = require('node:http');
+  let server;
+  let base;
+  const raw = (url, options) => fetch(`${base}${url}`, options);
+  before(async () => {
+    server = http.createServer(app);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = `http://127.0.0.1:${server.address().port}`;
+  });
+  after(() => new Promise((resolve) => server.close(resolve)));
+
+  it('answers unknown routes in plain words', async () => {
+    const res = await raw('/api/no-such-thing');
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: "We couldn't find what you're looking for." });
+  });
+
+  it('hides parser details for malformed JSON and logs them', async () => {
+    const res = await raw('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"email": ' });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.error, 'Something went wrong on our side. Please try again in a moment.');
+    assert.ok(!/json|token|position/i.test(body.error));
+    assert.match((await logger.tail('error', 50)).join('\n'), /entity\.parse\.failed|JSON/);
+  });
+
+  it('uses session and access wording for 401 and 403', async () => {
+    const anon = await send('get', '/api/wallet');
+    assert.equal(anon.status, 401);
+    assert.equal(anon.body.error, 'Your session ended. Please sign in again.');
+    const bad = await send('get', '/api/wallet', { token: 'not-a-token' });
+    assert.equal(bad.body.error, 'Your session ended. Please sign in again.');
+    const denied = await send('get', '/api/admin/analytics', { as: 'student' });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.error, "You don't have access to this page.");
+  });
+
+  it('phrases validation errors simply', async () => {
+    const res = await send('post', '/api/auth/register', { body: { role: 'student', name: 'A', email: 'nope', password: 'x', city: 'Agra' } });
+    assert.equal(res.status, 400);
+    assert.equal(res.body.error, 'Please check the highlighted fields.');
+    assert.equal(res.body.fields.email, 'Enter a valid email address');
+    assert.equal(res.body.fields.name, 'Enter 2 to 100 characters');
+    assert.match(res.body.fields.password, /^Password must be at least 8 characters$/);
+    assert.ok(Object.values(res.body.fields).every((m) => !/regex|schema|must be \d/i.test(m)));
+  });
+
+  it('keeps database detail out of 500 responses', async () => {
+    const original = db.get;
+    db.get = async () => { const err = new Error('relation "users" does not exist'); err.code = '42P01'; throw err; };
+    try {
+      const res = await raw('/api/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'a@b.co', password: 'password1' }) });
+      assert.equal(res.status, 500);
+      assert.deepEqual(await res.json(), { error: 'Something went wrong on our side. Please try again in a moment.' });
+    } finally {
+      db.get = original;
+    }
+    assert.match((await logger.tail('error', 50)).join('\n'), /42P01|does not exist/);
   });
 });

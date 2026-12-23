@@ -1,5 +1,5 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
-import { BadgeCheck, Inbox, LoaderCircle, TriangleAlert, X } from 'lucide-react';
+import { BadgeCheck, Download, Inbox, LoaderCircle, TriangleAlert, X } from 'lucide-react';
 import { useAction, useCooldown } from '../hooks';
 import usePageMeta from '../hooks/usePageMeta';
 import { api } from '../services/api';
@@ -11,6 +11,14 @@ export function Button({ pending, pendingLabel, variant = 'primary', type = 'but
       {pending && <LoaderCircle className="spin" size={18} aria-hidden="true" />}
       {pending && pendingLabel ? pendingLabel : children}
     </button>
+  );
+}
+
+export function ExportButton({ label, onExport, disabled, ...props }) {
+  return (
+    <Button variant="secondary" disabled={disabled} onClick={onExport} {...props}>
+      <Download size={18} aria-hidden="true" />{label}
+    </Button>
   );
 }
 

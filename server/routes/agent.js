@@ -12,7 +12,7 @@ router.use(requireRole('agent'));
 
 router.get('/overview', async (req, res) => {
   const agent = await db.get('SELECT city, state, referral_code, verified FROM agent_profiles WHERE user_id = ?', [req.user.id]);
-  if (!agent) throw new v.HttpError(404, 'Agent profile not found');
+  if (!agent) throw new v.HttpError(404, 'Partner profile not found');
   const counts = await db.get(
     `SELECT COUNT(*) FILTER (WHERE role = 'student') AS students,
             COUNT(*) FILTER (WHERE role = 'college') AS colleges,

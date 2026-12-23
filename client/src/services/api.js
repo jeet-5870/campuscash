@@ -32,6 +32,25 @@ export const tokenStore = {
   },
 };
 
+const MESSAGES = {
+  offline: "Can't connect right now. Check your internet and try again.",
+  server: 'Something went wrong on our side. Please try again in a moment.',
+  session: 'Your session ended. Please sign in again.',
+  denied: "You don't have access to this page.",
+  missing: "We couldn't find what you're looking for.",
+  limited: 'Too many tries. Please wait a minute and try again.',
+};
+
+// The server already words expected problems (wrong password, full seats) in plain language.
+// Anything technical or missing is replaced here, so status codes and raw errors never reach the screen.
+function friendlyMessage(status, message, keepServerMessage) {
+  if (keepServerMessage) return message;
+  if (status === 429) return MESSAGES.limited;
+  if (status >= 500) return MESSAGES.server;
+  if (message) return message;
+  return { 401: MESSAGES.session, 403: MESSAGES.denied, 404: MESSAGES.missing }[status] || MESSAGES.server;
+}
+
 export class ApiError extends Error {
   constructor(message, status, fields) {
     super(message);
@@ -84,17 +103,15 @@ async function request(method, path, { body, signal, auth = true } = {}) {
       if (response.status === 503 && data?.maintenance === true) maintenanceStore.set(data.error);
       // Ignore a late 401 that belongs to a token we have already replaced.
       if (response.status === 401 && token && token === tokenStore.get()) onUnauthorized();
-      const failure = new ApiError(data?.error || `Request failed (${response.status})`, response.status, data?.fields);
+      const failure = new ApiError(friendlyMessage(response.status, data?.error, data?.maintenance === true), response.status, data?.fields);
       failure.needsVerification = data?.needsVerification === true;
       throw failure;
     }
-    if (!data) throw new ApiError('The server sent an unreadable response.', response.status);
+    if (!data) throw new ApiError(MESSAGES.server, response.status);
     return data;
   } catch (error) {
     if (error instanceof ApiError || signal?.aborted) throw error;
-    throw new ApiError(method === 'GET'
-      ? 'Cannot reach the server. Check your connection and try again.'
-      : 'No response from the server. Refresh to check whether your change was saved before retrying.', 0);
+    throw new ApiError(method === 'GET' ? MESSAGES.offline : `${MESSAGES.offline} Your last change may not have been saved.`, 0);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
@@ -105,4 +122,5 @@ export const api = {
   get: (path, options) => request('GET', path, options),
   post: (path, body) => request('POST', path, { body }),
   patch: (path, body) => request('PATCH', path, { body }),
+  delete: (path) => request('DELETE', path),
 };

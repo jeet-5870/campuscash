@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Bell, Building2, CheckCheck, CirclePlus, Clapperboard, ClipboardList, Compass, LayoutDashboard, LogOut, Megaphone, Moon, Server, Sun, Users, Wallet } from 'lucide-react';
+import { ArrowLeft, Bell, Building2, ChartColumn, CheckCheck, CirclePlus, Clapperboard, ClipboardList, Compass, LayoutDashboard, LogOut, Megaphone, Moon, Server, Sun, UserRound, Users, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../services/api';
 import usePageMeta from '../hooks/usePageMeta';
-import { formatDate } from '../utils';
+import { formatDate, ROLE_LABELS } from '../utils';
 import DownloadApp from './DownloadApp';
 import Footer from './Footer';
 import { EmptyState, ErrorState, Loading } from './ui';
@@ -34,14 +34,15 @@ const NAV = {
     ['/admin', 'Overview', LayoutDashboard],
     ['/admin/users', 'Users', Users],
     ['/admin/listings', 'Listings', ClipboardList],
+    ['/admin/analytics', 'Analytics', ChartColumn],
     ['/admin/system', 'System', Server],
   ],
 };
 
-const Brand = () => <span className="brand"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></span>;
+const Brand = () => <span className="brand"><img src="/logo.jpeg" alt="" className="brand-logo" /><span className="brand-name">Campus<b>Cash</b></span></span>;
 
 export const HomeBrand = () => (
-  <Link className="brand" to="/" aria-label="CampusCash home"><img src="/logo.png" alt="" className="brand-logo" />Campus<b>Cash</b></Link>
+  <span className="brand"><img src="/logo.jpeg" alt="" className="brand-logo" /><span className="brand-name">Campus<b>Cash</b></span></span>
 );
 
 export function ThemeToggle() {
@@ -210,7 +211,10 @@ export default function Layout() {
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
         <Brand />
-        <p className="who"><strong>{name}</strong><span className="muted"> {user.role} account</span></p>
+        <p className="who"><strong>{name}</strong><span className="muted"> {ROLE_LABELS[user.role].toLowerCase()} account</span></p>
+        <Link className="icon-btn profile-link" to={`/${user.role}/profile`} aria-label="Your profile" title="Your profile">
+          <UserRound size={20} aria-hidden="true" />
+        </Link>
         {!['admin', 'agent'].includes(user.role) && <NotificationBell />}
         <ThemeToggle />
         <button type="button" className="btn btn-secondary" onClick={logout}>

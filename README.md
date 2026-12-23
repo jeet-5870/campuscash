@@ -136,6 +136,7 @@ Created by `npm run db:init`. For local and demo use only.
 | Student | `student@campuscash.test` | `Campus@123` |
 | College | `college@campuscash.test` | `Campus@123` |
 | Brand | `brand@campuscash.test` | `Campus@123` |
+| Partner (`agent` role) | `agent@campuscash.test` | `Campus@123` (referral code `CC-AGENT-01`) |
 
 ## API endpoints
 
@@ -147,9 +148,25 @@ Base URL: `http://localhost:5000/api`. Protected routes need `Authorization: Bea
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| POST | `/api/auth/register` | Public | Create a student, college or brand account |
-| POST | `/api/auth/login` | Public | Get a token |
+| POST | `/api/auth/register` | Public | Create a student, college, brand or partner (`agent` role) account and email a verification link (no token returned) |
+| POST | `/api/auth/verify-email` | Public | Exchange a verification link token for a session |
+| POST | `/api/auth/resend-verification` | Public | Email a new verification link (60-second cooldown, generic response) |
+| POST | `/api/auth/login` | Public | Get a token; `403` with `needsVerification` until the email is verified |
+| POST | `/api/auth/magic-link` | Public | Email a 15-minute one-time sign-in link to a verified, active account (generic response) |
+| POST | `/api/auth/magic-login` | Public | Exchange a sign-in link token for a session |
+| POST | `/api/auth/forgot-password` | Public | Email a 30-minute single-use reset link to a verified, active account (generic response) |
+| POST | `/api/auth/reset-password` | Public | Set a new password with a reset token (minimum 8 characters) |
+| PATCH | `/api/auth/password` | Any signed-in user | Change password with `current_password` and `new_password` |
+| DELETE | `/api/auth/account` | Signed-in non-admin | Soft-delete the account (`deleted_at`, inactive) and return a 24-hour `undoToken` |
+| POST | `/api/auth/account/restore` | Public | Restore a deleted account with `{ undoToken }` and sign the user back in |
+| PATCH | `/api/auth/profile` | Any signed-in user | Edit name, phone and the role's own profile fields; role, email, verification and status cannot be changed |
 | GET | `/api/auth/me` | Any signed-in user | Current user and profile |
+
+### Admin
+
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| GET | `/api/admin/analytics` | Admin | Monthly signups, applications, submissions and ₹ credited, plus the approved content proof list (other `/api/admin/*` routes cover overview, accounts, listings, logs and system health) |
 
 ### Admissions
 
@@ -184,6 +201,13 @@ Base URL: `http://localhost:5000/api`. Protected routes need `Authorization: Bea
 |---|---|---|---|
 | GET | `/api/wallet` | Student | Balance summary |
 | GET | `/api/wallet/transactions` | Student | Transaction history |
+| GET | `/api/agent/overview` | Partner | Referral code, link, verification and counts of onboarded students, colleges and brands |
+| GET | `/api/agent/referrals` | Agent | Everyone this partner referred or onboarded |
+| POST | `/api/agent/onboard` | Partner | Create a student, college or brand account on their behalf |
+
+## Rate limits
+
+Per IP: 120 API requests a minute (`/api/health` excluded) and 10 requests per 15 minutes across `POST /api/auth/login`, `register`, `magic-link`, `resend-verification` and `forgot-password`. Over the limit, the API returns `429` with `{ "error": "Too many tries. Please wait a minute and try again." }`. Limits are off when `NODE_ENV=test`. Students sharing one campus Wi-Fi address share one budget.
 
 ## Deployment
 
@@ -215,15 +239,24 @@ Create a **Web Service**:
 |---|---|---|
 | `JWT_SECRET` | Yes | A new random string of at least 32 characters |
 | `CLIENT_ORIGIN` | Yes | The Vercel URL, e.g. `https://your-app.vercel.app`. No trailing slash; separate several origins with commas and no spaces |
+| `GITHUB_TOKEN` | Only if the repository is private | A fine-grained personal access token with read-only **Contents** access to this repository, so `/api/download/apk` can fetch the release APK |
+| `DB_POOL_MAX` | No | Maximum database connections per server process (default `20`). Keep it below your database plan's connection limit |
+| `TRUST_PROXY` | No | Set to `1` behind Render or any reverse proxy so rate limits use each visitor's real IP |
 | `DATABASE_URL` | Yes | The Neon connection string, e.g. `postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require` |
 | `NODE_VERSION` | Recommended | `22` |
 | `JWT_EXPIRES_IN` | No | Token lifetime, default `7d` |
+| `APP_URL` | No | Public address of the web app, used in emailed links. Defaults to `http://localhost:3000` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | In production | Mail server for verification and sign-in links. Without `SMTP_HOST`, links are printed to the server log outside production; in production nobody can verify their email, so set it before launch |
+| `LATEST_APP_VERSION`, `MIN_APP_VERSION`, `APP_RELEASE_NOTES` | No | Android update prompt served by `GET /api/version` (default `1.0.0`). After publishing a new APK, raise `LATEST_APP_VERSION` and set the `APP_VERSION` repository variable to the same number so the next build reports it. Apps below `MIN_APP_VERSION` cannot dismiss the prompt |
+| `MAINTENANCE_MODE` | No | `true` puts the API in maintenance: everything except `/api/health`, `/api/version`, `/api/auth/login`, `/api/auth/me` and `/api/admin/*` returns 503. Remove it or set anything else to go live again, then restart |
+| `MAINTENANCE_MESSAGE` | No | Text shown on the maintenance page. Defaults to "CampusCash is undergoing scheduled maintenance. We'll be back shortly." |
 
 Leave `PORT` unset: Render supplies it. Render sets `NODE_ENV=production` at runtime.
 
 **Database storage**
 
 - **Data lives in Neon**, so redeploys, restarts and spin-downs of the API no longer lose it. The API creates the tables on startup.
+- **Email verification:** new accounts must verify their email before signing in. The demo accounts and the `ADMIN_EMAIL` admin are pre-verified, and existing accounts stay verified after the upgrade. Emails are stored in lowercase. Run `npm install` in `server/` to get `nodemailer`.
 - **First start:** an empty database is filled with the demo listings and accounts, which share the published password `Campus@123`. Delete those accounts before real use. Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12 to 72 characters) to create your own admin.
 - **Throwaway demo only:** `npm run db:init` also loads demo data, but only into an empty database.
 
@@ -239,6 +272,7 @@ Leave `PORT` unset: Render supplies it. Render sets `NODE_ENV=production` at run
 | Variable | Required | Value |
 |---|---|---|
 | `REACT_APP_API_URL` | Yes | The Render URL ending in `/api`, e.g. `https://your-api.onrender.com/api` |
+| `REACT_APP_MAINTENANCE` | No | `true` shows the maintenance page to everyone except admins (build-time, so redeploy to change it). The API also triggers it by itself when `MAINTENANCE_MODE` is on |
 | `CI` | Only if lint warnings fail the build | `false` |
 
 - `REACT_APP_API_URL` is compiled into the public bundle. Redeploy after changing it, and never put secrets in `REACT_APP_` variables.

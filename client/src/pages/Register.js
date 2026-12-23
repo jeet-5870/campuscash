@@ -9,7 +9,7 @@ const ROLES = [
   ['student', 'Student', 'Find admissions and earn'],
   ['college', 'College', 'Post admission openings'],
   ['brand', 'Brand', 'Hire student creators'],
-  ['agent', 'Agent', 'Onboard students, colleges and brands'],
+  ['agent', 'Partner', 'Onboard students, colleges and brands'],
 ];
 
 // [name, label, rule, input props]
@@ -22,7 +22,7 @@ export const PROFILE_FIELDS = {
     ['instagram_handle', 'Instagram handle', optional(text(60)), { optional: true, placeholder: '@yourname' }],
     ['youtube_channel', 'YouTube channel', optional(text(100)), { optional: true }],
     ['followers_count', 'Total followers', optional(whole(0, 100000000)), {
-      optional: true, inputMode: 'numeric', hint: 'Some campaigns set a minimum. You cannot change this later yet.',
+      optional: true, inputMode: 'numeric', hint: 'Some campaigns set a minimum. You can update it in your profile.',
     }],
   ],
   college: [
@@ -77,7 +77,7 @@ export default function Register() {
   return (
     <AuthLayout
       title="Create an account"
-      description="Join CampusCash free as a student, college, brand or agent. Find admissions with listed ₹ benefits and apply to paid creator campaigns in Uttar Pradesh."
+      description="Join CampusCash free as a student, college, brand or partner. Find admissions with listed ₹ benefits and apply to paid creator campaigns in Uttar Pradesh."
     >
       <form onSubmit={form.submit} noValidate>
         <fieldset className="choices">
@@ -99,11 +99,12 @@ export default function Register() {
         ))}
         {role !== 'agent' && (
           <Field
-            label="Referral / Agent code"
+            label="Referral / Partner code"
             optional
             autoComplete="off"
             autoCapitalize="characters"
             placeholder="CC-XXXXXX"
+            hint="Only if a CampusCash campus partner invited you."
             {...form.bind('referral_code')}
           />
         )}

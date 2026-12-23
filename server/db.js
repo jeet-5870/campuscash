@@ -52,7 +52,9 @@ function connectionConfig() {
   return {
     connectionString: url,
     ssl: local ? false : { rejectUnauthorized: false },
-    max: Number(process.env.DB_POOL_MAX) || 10,
+    max: Number(process.env.DB_POOL_MAX) || 20,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5000,
     // Tests run in their own schema so they never touch real tables.
     ...(schema && { options: `-c search_path=${schema},public` }),
   };

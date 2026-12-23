@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { RotateCw } from 'lucide-react';
-import { Async, Badge, Button, EmptyState, Facts, Field, FormError, Modal, Notice, Options, PageHeader, Segmented, SkeletonGroup, SkeletonKpiGrid, SkeletonRow } from '../../components/ui';
+import { Async, Badge, Button, EmptyState, ExportButton, Facts, Field, FormError, Modal, Notice, Options, PageHeader, Segmented, SkeletonGroup, SkeletonKpiGrid, SkeletonRow } from '../../components/ui';
 import { useAction, useApi, useForm } from '../../hooks';
 import { api } from '../../services/api';
 import {
-  TAGS, count, formatDate, futureDate, inr, isPast, optional, phone, postState, text, whole,
+  ROLE_LABELS, TAGS, count, downloadCsv, formatDate, futureDate, inr, isPast, optional, phone, postState, text, whole,
 } from '../../utils';
 
 const matches = (query, values) => values.join(' ').toLowerCase().includes(query.trim().toLowerCase());
@@ -132,7 +132,7 @@ function Overview() {
             ['Total students', count(o.students), 'View students', '/admin/users?group=student'],
             ['Colleges', count(o.colleges_verified + o.colleges_pending), review(o.colleges_verified, o.colleges_pending), '/admin/users?group=college'],
             ['Brands', count(o.brands_verified + o.brands_pending), review(o.brands_verified, o.brands_pending), '/admin/users?group=brand'],
-            ['Agents', count(o.agents_verified + o.agents_pending), review(o.agents_verified, o.agents_pending), '/admin/users?group=agent'],
+            ['Partners', count(o.agents_verified + o.agents_pending), review(o.agents_verified, o.agents_pending), '/admin/users?group=agent'],
             ['Open posts', count(o.open_posts), 'Moderate admission posts', '/admin/listings?type=admissions'],
             ['Active campaigns', count(o.active_campaigns), 'Moderate campaigns', '/admin/listings?type=campaigns'],
           ];
@@ -158,7 +158,7 @@ function Overview() {
   );
 }
 
-const GROUPS = { college: 'Colleges', brand: 'Brands', student: 'Students', agent: 'Agents' };
+const GROUPS = { college: 'Colleges', brand: 'Brands', student: 'Students', agent: 'Partners' };
 
 const userFields = (account) => [
   ['name', account.role === 'student' ? 'Full name' : 'Contact person', text(100, 2)],
@@ -542,7 +542,114 @@ function System() {
   );
 }
 
-const TABS = { overview: Overview, users: Accounts, listings: Listings, system: System };
+const monthLabel = (month) => new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+
+// Months as rows (newest first), one column per category.
+function Breakdown({ caption, rows, money }) {
+  const columns = [...new Set(rows.map((row) => row.key))];
+  const months = [...new Set(rows.map((row) => row.month))].reverse();
+  if (!months.length) return <EmptyState title={`No ${caption.toLowerCase()} yet`} />;
+  const cell = (month, key) => rows.find((row) => row.month === month && row.key === key)?.value || 0;
+  const show = (value) => (money ? inr(value) : count(value));
+  return (
+    <table aria-label={caption}>
+      <thead>
+        <tr><th scope="col">Month</th>{columns.map((key) => <th key={key} scope="col">{key}</th>)}</tr>
+      </thead>
+      <tbody>
+        {months.map((month) => (
+          <tr key={month}>
+            <th scope="row" data-label="Month">{monthLabel(month)}</th>
+            {columns.map((key) => <td key={key} data-label={key}>{show(cell(month, key))}</td>)}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const PROOF_HEADERS = ['Campaign', 'Brand', 'Student', 'City', 'Instagram', 'Content URL', 'Payout (INR)', 'Disclosure', 'Approved at'];
+
+function Analytics() {
+  const resource = useApi('/admin/analytics');
+  const users = useAction();
+  const [notice, setNotice] = useState('');
+
+  const exportUsers = () => users.run(async () => {
+    const { accounts } = await api.get('/admin/accounts');
+    downloadCsv(
+      'users.csv',
+      ['Name', 'Role', 'Organisation', 'Email', 'Phone', 'City', 'Verified', 'Status', 'Joined'],
+      accounts.map((a) => [a.name, ROLE_LABELS[a.role] || a.role, a.organisation, a.email, a.phone, a.city, a.role === 'student' ? '' : (a.verified ? 'Yes' : 'No'), a.is_active ? 'Active' : 'Suspended', a.created_at]),
+    );
+    setNotice(`Exported ${count(accounts.length)} users.`);
+  });
+
+  return (
+    <>
+      <PageHeader title="Analytics & proof" meta="Monthly signups, applications, submissions and payouts, plus approved content proof you can export." />
+      <Notice message={notice} />
+      <FormError error={users.error} />
+      <Async resources={[resource]} skeleton={<SkeletonKpiGrid count={4} />}>
+        {({ totals, signups, admissions, submissions, credited, proof }) => (
+          <div className="stack">
+            <dl className="kpis kpis-4">
+              {[
+                ['Users', count(totals.users)],
+                ['Admission applications', count(totals.admission_applications)],
+                ['Content submissions', count(totals.submissions)],
+                ['Total ₹ credited', inr(totals.total_credited)],
+              ].map(([label, value]) => (
+                <div key={label} className="card">
+                  <dt>{label}</dt>
+                  <dd className={`figure${label.startsWith('Total') ? ' money' : ''}`}>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="actions">
+              <ExportButton
+                label="Export Content Proof (CSV)"
+                disabled={!proof.length}
+                onExport={() => downloadCsv(
+                  'content-proof.csv',
+                  PROOF_HEADERS,
+                  proof.map((p) => [p.campaign_title, p.brand_name, p.student_name, p.city, p.instagram_handle, p.content_url, p.payout, p.disclosure_tag, p.approved_at]),
+                )}
+              />
+              <ExportButton label="Export Users (CSV)" disabled={users.pending} onExport={exportUsers} />
+            </div>
+            <section aria-labelledby="signups-h"><h2 id="signups-h">Signups by role</h2><Breakdown caption="Signups" rows={signups.map((r) => ({ month: r.month, key: GROUPS[r.role] || r.role, value: r.count }))} /></section>
+            <section aria-labelledby="adm-h"><h2 id="adm-h">Admission applications by status</h2><Breakdown caption="Admission applications" rows={admissions.map((r) => ({ month: r.month, key: r.status, value: r.count }))} /></section>
+            <section aria-labelledby="sub-h"><h2 id="sub-h">Campaign submissions by status</h2><Breakdown caption="Campaign submissions" rows={submissions.map((r) => ({ month: r.month, key: r.status, value: r.count }))} /></section>
+            <section aria-labelledby="cr-h"><h2 id="cr-h">₹ credited to wallets</h2><Breakdown caption="Credits" money rows={credited.map((r) => ({ month: r.month, key: 'Credited', value: r.amount }))} /></section>
+            <section aria-labelledby="proof-h">
+              <h2 id="proof-h">Content proof ({count(proof.length)})</h2>
+              {proof.length ? (
+                <table aria-label="Approved content proof">
+                  <thead><tr>{['Campaign', 'Student', 'Content', 'Payout', 'Disclosure', 'Approved'].map((h) => <th key={h} scope="col">{h}</th>)}</tr></thead>
+                  <tbody>
+                    {proof.map((p) => (
+                      <tr key={`${p.content_url}-${p.approved_at}`}>
+                        <td data-label="Campaign"><div><strong>{p.campaign_title}</strong><span className="muted">{p.brand_name}</span></div></td>
+                        <td data-label="Student"><div>{p.student_name}<span className="muted">{p.city}{p.instagram_handle ? ` · ${p.instagram_handle}` : ''}</span></div></td>
+                        <td data-label="Content">{p.content_url?.startsWith('https://') ? <a href={p.content_url} target="_blank" rel="noopener noreferrer">Open content</a> : <span className="muted">No valid link</span>}</td>
+                        <td data-label="Payout">{inr(p.payout)}</td>
+                        <td data-label="Disclosure">{p.disclosure_tag}</td>
+                        <td data-label="Approved">{p.approved_at ? formatDate(p.approved_at) : ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : <EmptyState title="No approved content yet"><p>Approved submissions appear here with their disclosure tag.</p></EmptyState>}
+            </section>
+          </div>
+        )}
+      </Async>
+    </>
+  );
+}
+
+const TABS = { overview: Overview, users: Accounts, listings: Listings, analytics: Analytics, system: System };
 
 // The sidebar and bottom nav are the tabs: each has its own URL under /admin.
 export default function AdminDashboard({ tab }) {

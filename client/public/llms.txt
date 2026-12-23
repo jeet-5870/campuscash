@@ -2,7 +2,7 @@
 
 > CampusCash ("Your Admission. Your Benefit. Get Benefits • Earn • Grow") is a web platform connecting students, colleges and brands, starting in Uttar Pradesh, India, including Kanpur, Lucknow and Agra. Students apply to college admissions that list any student benefit in rupees (₹), and to paid creator campaigns.
 
-An account is required to browse admission posts and campaigns. The app works in mobile and desktop browsers.
+The home page previews a few open listings. An account is required to browse all of them and to apply. The app works in mobile and desktop browsers.
 
 ## User roles
 
@@ -19,6 +19,10 @@ An account is required to browse admission posts and campaigns. The app works in
 ### Brands and companies
 - Publish paid campaigns with a brief, deliverables, per-creator payout, creator slots, deadline and optional minimum follower count and city.
 - Select student creators, request changes, and approve submitted content.
+
+### Partners
+- Campus partners invite students, colleges and brands with a personal referral code and link, or create accounts on their behalf.
+- Track who joined through the partner dashboard.
 
 ## Course types
 Pharmacy, Nursing/Paramedical, BBA, BCA, Polytechnic, Diploma and UG.
@@ -41,6 +45,6 @@ Pharmacy, Nursing/Paramedical, BBA, BCA, Polytechnic, Diploma and UG.
 - The wallet is a record of earnings. Bank and UPI withdrawals are not available yet.
 
 ## Links
-- [Home](https://campuscash.in/)
-- [Log in](https://campuscash.in/login)
-- [Create an account](https://campuscash.in/register)
+- [Home](https://campuscash-web.onrender.com/)
+- [Log in](https://campuscash-web.onrender.com/login)
+- [Create an account](https://campuscash-web.onrender.com/register)

@@ -2,7 +2,7 @@ const router = require('express').Router();
 const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
-const { signToken, assertActive, authenticate } = require('../middleware/auth');
+const { signToken, signUndoToken, verifyUndoToken, assertActive, authenticate } = require('../middleware/auth');
 const v = require('../middleware/validate');
 const logger = require('../utils/logger');
 const mailer = require('../utils/mailer');
@@ -32,6 +32,7 @@ const PROFILES = {
     insert: `INSERT INTO student_profiles
       (user_id, city, state, education_level, instagram_handle, youtube_channel, followers_count)
       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    table: 'student_profiles',
     select: 'SELECT * FROM student_profiles WHERE user_id = ?',
   },
   college: {
@@ -44,6 +45,7 @@ const PROFILES = {
     },
     insert: `INSERT INTO college_profiles (user_id, college_name, city, state, address, website)
       VALUES (?, ?, ?, ?, ?, ?)`,
+    table: 'college_profiles',
     select: 'SELECT * FROM college_profiles WHERE user_id = ?',
   },
   brand: {
@@ -54,17 +56,19 @@ const PROFILES = {
       website: v.optional(v.url()),
     },
     insert: 'INSERT INTO brand_profiles (user_id, company_name, industry, city, website) VALUES (?, ?, ?, ?, ?)',
+    table: 'brand_profiles',
     select: 'SELECT * FROM brand_profiles WHERE user_id = ?',
   },
   agent: {
     rules: { city: v.text(60), state: v.optional(v.text(60), 'Uttar Pradesh') },
     insert: 'INSERT INTO agent_profiles (user_id, city, state, referral_code) VALUES (?, ?, ?, ?)',
     extra: async (tx) => [await newReferralCode(tx)],
+    table: 'agent_profiles',
     select: 'SELECT * FROM agent_profiles WHERE user_id = ?',
   },
 };
 
-const TTL_MINUTES = { verify_email: 24 * 60, magic_login: 15 };
+const TTL_MINUTES = { verify_email: 24 * 60, magic_login: 15, reset_password: 30 };
 // One email per purpose per minute, so the endpoints cannot be used to flood an inbox.
 const COOLDOWN_SECONDS = 60;
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -104,7 +108,12 @@ async function sendLink(user, purpose) {
   try {
     const token = await issueToken(user.id, purpose);
     if (!token) return;
-    await (purpose === 'verify_email' ? mailer.sendVerificationEmail : mailer.sendMagicLinkEmail)(user, token);
+    const send = {
+      verify_email: mailer.sendVerificationEmail,
+      magic_login: mailer.sendMagicLinkEmail,
+      reset_password: mailer.sendPasswordResetEmail,
+    }[purpose];
+    await send(user, token);
   } catch (err) {
     logger.error(`could not send ${purpose} email`, err, { userId: user.id });
   }
@@ -148,8 +157,8 @@ router.post('/register', async (req, res) => {
   const data = v.validate(req.body, accountRules(role));
   let agent = null;
   if (code) {
-    const invalid = (message) => new v.HttpError(400, 'Validation failed', { referral_code: message });
-    if (role === 'agent') throw invalid('Agents cannot use a referral code');
+    const invalid = (message) => new v.HttpError(400, 'Please check the highlighted fields.', { referral_code: message });
+    if (role === 'agent') throw invalid('Partners cannot use a referral code');
     agent = await db.get(
       `SELECT a.user_id FROM agent_profiles a JOIN users u ON u.id = a.user_id
        WHERE a.referral_code = ? AND u.is_active = 1`,
@@ -167,17 +176,18 @@ router.post('/register', async (req, res) => {
 
 router.post('/login', async (req, res) => {
   const { email, password } = v.validate(req.body, { email: v.email, password: v.password() });
-  const account = await db.get('SELECT id, role, is_active, email_verified, password_hash FROM users WHERE email = ?', [email]);
+  const account = await db.get('SELECT id, role, is_active, deleted_at, email_verified, password_hash FROM users WHERE email = ?', [email]);
   const matches = await bcrypt.compare(password, account?.password_hash || DUMMY_HASH);
   if (!account || !matches) {
     logger.auth('WARN', 'login failed', { email, ip: req.ip, reason: account ? 'wrong_password' : 'unknown_email' });
     throw new v.HttpError(401, 'Incorrect email or password');
   }
-  if (!account.is_active) logger.auth('WARN', 'login blocked: account suspended', { userId: account.id, email, ip: req.ip });
+  if (account.deleted_at) logger.auth('WARN', 'login blocked: account deleted', { userId: account.id, email, ip: req.ip });
+  else if (!account.is_active) logger.auth('WARN', 'login blocked: account suspended', { userId: account.id, email, ip: req.ip });
   assertActive(account);
   if (process.env.NODE_ENV === 'production' && account.role === 'admin' && password === DEMO_PASSWORD) {
     logger.auth('WARN', 'login blocked: demo admin password', { userId: account.id, email, ip: req.ip });
-    throw new v.HttpError(403, 'The demo admin password is disabled on this server');
+    throw new v.HttpError(403, 'Change the demo admin password before logging in.');
   }
   if (!account.email_verified) {
     logger.auth('WARN', 'login blocked: email not verified', { userId: account.id, email, ip: req.ip });
@@ -199,7 +209,7 @@ async function signInWithToken(req, res, purpose, invalidMessage) {
     logger.auth('WARN', `${purpose} failed: invalid or expired token`, { ip: req.ip });
     throw new v.HttpError(400, invalidMessage);
   }
-  const account = await db.get('SELECT id, role, is_active, email_verified FROM users WHERE id = ?', [userId]);
+  const account = await db.get('SELECT id, role, is_active, deleted_at, email_verified FROM users WHERE id = ?', [userId]);
   assertActive(account);
   if (!account.email_verified) throw new v.HttpError(403, 'Please verify your email before logging in.');
   logger.auth('INFO', purpose === 'verify_email' ? 'email verified' : 'magic login success', { userId, role: account.role, ip: req.ip });
@@ -227,6 +237,102 @@ router.post('/magic-link', async (req, res) => {
   const account = await db.get('SELECT id, name, email, is_active, email_verified FROM users WHERE email = ?', [email]);
   if (account?.is_active && account.email_verified) sendLink(account, 'magic_login');
   res.json({ message: 'If that email has a CampusCash account, a sign-in link is on its way.' });
+});
+
+// Same generic answer for every address, so it cannot be used to find accounts. Only verified, active accounts get mail.
+router.post('/forgot-password', async (req, res) => {
+  const { email } = v.validate(req.body, { email: v.email });
+  const account = await db.get('SELECT id, name, email, is_active, email_verified FROM users WHERE email = ?', [email]);
+  const eligible = Boolean(account?.is_active && account.email_verified);
+  logger.auth('INFO', 'password reset requested', { userId: account?.id ?? null, email, ip: req.ip, eligible });
+  if (eligible) sendLink(account, 'reset_password');
+  res.json({ message: 'If that email has a CampusCash account, a password reset link is on its way.' });
+});
+
+router.post('/reset-password', async (req, res) => {
+  const { token, password } = v.validate(req.body, { token: v.text(200), password: v.password(8) });
+  const hash = await bcrypt.hash(password, 10);
+  // Token and password change commit together: a failure after the token is spent would lock the person out of their link.
+  const userId = await db.transaction(async (tx) => {
+    const row = await consumeToken(tx, token, 'reset_password');
+    if (!row) return null;
+    const updated = await tx.get('UPDATE users SET password_hash = ? WHERE id = ? AND is_active = 1 RETURNING id', [hash, row.user_id]);
+    if (!updated) throw new v.HttpError(403, 'This account is suspended');
+    await tx.run("UPDATE auth_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = ? AND purpose = 'reset_password' AND used_at IS NULL", [row.user_id]);
+    return row.user_id;
+  });
+  if (!userId) {
+    logger.auth('WARN', 'password reset failed: invalid or expired token', { ip: req.ip });
+    throw new v.HttpError(400, 'This reset link is invalid or has expired. Request a new one.');
+  }
+  logger.auth('INFO', 'password reset', { userId, ip: req.ip });
+  res.json({ message: 'Password updated. Log in with your new password.' });
+});
+
+router.patch('/password', authenticate, async (req, res) => {
+  const { current_password: current, new_password: next } = v.validate(req.body, {
+    current_password: v.password(),
+    new_password: v.password(8),
+  });
+  const account = await db.get('SELECT password_hash FROM users WHERE id = ?', [req.user.id]);
+  // 400, not 401: the client treats a 401 as an expired session and signs the person out.
+  if (!await bcrypt.compare(current, account.password_hash)) {
+    logger.auth('WARN', 'password change failed: wrong current password', { userId: req.user.id, ip: req.ip });
+    throw new v.HttpError(400, 'Please check the highlighted fields.', { current_password: 'Incorrect password' });
+  }
+  if (current === next) throw new v.HttpError(400, 'Please check the highlighted fields.', { new_password: 'Choose a password you are not using now' });
+  await db.run('UPDATE users SET password_hash = ? WHERE id = ?', [await bcrypt.hash(next, 10), req.user.id]);
+  logger.auth('INFO', 'password changed', { userId: req.user.id, ip: req.ip });
+  res.json({ message: 'Password updated.' });
+});
+
+// Only fields listed here can change. role, email, is_active and the admin-set verified flag are never read from the body.
+router.patch('/profile', authenticate, async (req, res) => {
+  const { role, id } = req.user;
+  const rules = { name: v.text(100, 2), phone: v.optional(v.phone), ...(PROFILES[role]?.rules) };
+  const data = v.validate(req.body, rules, { partial: true });
+  if (!Object.keys(data).length) throw new v.HttpError(400, 'Nothing to save yet. Change a field and try again.');
+  const accountKeys = Object.keys(data).filter((key) => key === 'name' || key === 'phone');
+  const profileKeys = Object.keys(data).filter((key) => !accountKeys.includes(key));
+  // Column names come from the rules above, never from the request; values are bound parameters.
+  const assign = (keys) => keys.map((key) => `${key} = ?`).join(', ');
+  await db.transaction(async (tx) => {
+    if (accountKeys.length) await tx.run(`UPDATE users SET ${assign(accountKeys)} WHERE id = ?`, [...accountKeys.map((key) => data[key]), id]);
+    if (profileKeys.length) await tx.run(`UPDATE ${PROFILES[role].table} SET ${assign(profileKeys)} WHERE user_id = ?`, [...profileKeys.map((key) => data[key]), id]);
+  });
+  logger.auth('INFO', 'profile updated', { userId: id, fields: Object.keys(data) });
+  res.json(await session(id));
+});
+
+// Soft delete: the row stays so the owner can undo within 24 hours. is_active = 0 also hides their listings everywhere.
+router.delete('/account', authenticate, async (req, res) => {
+  if (req.user.role === 'admin') throw new v.HttpError(403, "Admin accounts can't be deleted here.");
+  const row = await db.get('UPDATE users SET deleted_at = NOW(), is_active = 0 WHERE id = ? AND deleted_at IS NULL RETURNING id', [req.user.id]);
+  if (!row) throw new v.HttpError(409, 'This account has already been deleted.');
+  logger.audit(req, 'account deleted by owner (soft delete)', { targetUserId: req.user.id });
+  res.json({ message: 'Your account has been deleted.', undoToken: signUndoToken(req.user.id) });
+});
+
+router.post('/account/restore', async (req, res) => {
+  const { undoToken } = v.validate(req.body, { undoToken: v.text(1000) });
+  const expired = new v.HttpError(400, "The undo period has ended, so this account can't be restored.");
+  const claim = verifyUndoToken(undoToken);
+  if (!claim) {
+    logger.auth('WARN', 'account restore failed: invalid or expired undo token', { ip: req.ip });
+    throw expired;
+  }
+  // A token only undoes the deletion it was issued for, not a later one.
+  const row = await db.get(
+    `UPDATE users SET deleted_at = NULL, is_active = 1
+     WHERE id = ? AND deleted_at IS NOT NULL AND deleted_at <= ? RETURNING id`,
+    [claim.userId, new Date(claim.issuedAt + 1000)],
+  );
+  if (!row) {
+    logger.auth('WARN', 'account restore failed: nothing to restore', { userId: claim.userId, ip: req.ip });
+    throw expired;
+  }
+  logger.audit(req, 'account restored by owner', { userId: row.id, targetUserId: row.id });
+  res.json({ token: signToken(row.id), ...(await session(row.id)) });
 });
 
 router.get('/me', authenticate, async (req, res) => {

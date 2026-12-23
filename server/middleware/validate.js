@@ -13,17 +13,17 @@ const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 1
 const rule = (message, parse) => ({ message, parse });
 const optional = (base, fallback = null) => ({ ...base, optional: true, fallback });
 
-const text = (max, min = 1) => rule(`Must be ${min}-${max} characters`, (v) => {
+const text = (max, min = 1) => rule(min > 1 ? `Enter ${min} to ${max} characters` : `Use ${max} characters or fewer`, (v) => {
   const s = typeof v === 'string' ? v.trim() : '';
   return s.length >= min && s.length <= max ? s : undefined;
 });
 
-const int = (min, max) => rule(`Must be a whole number from ${min} to ${max}`, (v) => {
+const int = (min, max) => rule(`Enter a whole number from ${min} to ${max}`, (v) => {
   const n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
   return Number.isInteger(n) && n >= min && n <= max ? n : undefined;
 });
 
-const oneOf = (list) => rule(`Must be one of: ${list.join(', ')}`, (v) => (list.includes(v) ? v : undefined));
+const oneOf = (list) => rule('Choose one of the options', (v) => (list.includes(v) ? v : undefined));
 
 const email = rule('Enter a valid email address', (v) => {
   const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
@@ -35,12 +35,12 @@ const phone = rule('Enter a 10-digit Indian mobile number', (v) => (
 ));
 
 // bcrypt silently ignores everything past 72 bytes.
-const password = (min = 1) => rule(`Must be at least ${min} characters and at most 72 bytes`, (v) => (
+const password = (min = 1) => rule(min > 1 ? `Password must be at least ${min} characters` : 'Enter a valid password', (v) => (
   typeof v === 'string' && v.length >= min && Buffer.byteLength(v) <= 72 ? v : undefined
 ));
 
 // The protocol allow-list blocks javascript: and data: links from reaching the UI.
-const url = (protocols = ['https:', 'http:']) => rule(`Enter a valid ${protocols.map((p) => `${p}//`).join(' or ')} URL`, (v) => {
+const url = (protocols = ['https:', 'http:']) => rule(`Enter a valid link starting with ${protocols.map((p) => `${p}//`).join(' or ')}`, (v) => {
   if (typeof v !== 'string' || v.length > 500) return undefined;
   try {
     const parsed = new URL(v.trim());
@@ -50,7 +50,7 @@ const url = (protocols = ['https:', 'http:']) => rule(`Enter a valid ${protocols
   }
 });
 
-const futureDate = rule('Use YYYY-MM-DD, today or later', (v) => {
+const futureDate = rule('Choose today or a later date', (v) => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return undefined;
   const date = new Date(`${v}T00:00:00Z`);
   // The round trip rejects impossible dates such as 2027-02-30.
@@ -61,7 +61,7 @@ const accepted = (message) => rule(message, (v) => (v === true ? v : undefined))
 
 function validate(input, rules, { partial = false } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new HttpError(400, 'A JSON object body is required');
+    throw new HttpError(400, 'Something went wrong on our side. Please try again in a moment.');
   }
   const data = {};
   const errors = {};
@@ -74,16 +74,16 @@ function validate(input, rules, { partial = false } = {}) {
       continue;
     }
     const parsed = blank ? undefined : field.parse(value);
-    if (parsed === undefined) errors[key] = blank ? 'Required' : field.message;
+    if (parsed === undefined) errors[key] = blank ? 'This field is required' : field.message;
     else data[key] = parsed;
   }
-  if (Object.keys(errors).length) throw new HttpError(400, 'Validation failed', errors);
+  if (Object.keys(errors).length) throw new HttpError(400, 'Please check the highlighted fields.', errors);
   return data;
 }
 
 function parseId(value) {
   const id = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) throw new HttpError(404, 'Not found');
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(id) || id < 1) throw new HttpError(404, "We couldn't find what you're looking for.");
   return id;
 }
 

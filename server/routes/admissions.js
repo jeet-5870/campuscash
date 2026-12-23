@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const db = require('../db');
-const { requireRole } = require('../middleware/auth');
+const { optionalAuth, requireRole } = require('../middleware/auth');
 const v = require('../middleware/validate');
 const logger = require('../utils/logger');
 const { notify, notifyCity } = require('./notifications');
@@ -33,7 +33,7 @@ const countAdmitted = async (tx, postId) => (await tx.get(
   [postId],
 )).total;
 
-router.get('/', async (req, res) => {
+router.get('/', optionalAuth, async (req, res) => {
   const q = v.validate(req.query, {
     city: v.optional(v.text(60)),
     category: v.optional(v.oneOf(CATEGORIES)),
@@ -52,6 +52,8 @@ router.get('/', async (req, res) => {
      ORDER BY p.last_date, p.id`,
     [v.today(), q.city, q.category, q.q, q.max_fee, q.verified],
   );
+  res.vary('Authorization');
+  res.set('Cache-Control', req.user ? 'private, no-store' : 'public, max-age=30, s-maxage=60');
   res.json({ posts: posts.map(withNotice) });
 });
 
@@ -110,7 +112,7 @@ router.post('/', requireRole('college'), async (req, res) => {
 router.patch('/:id', requireRole('college'), async (req, res) => {
   const id = v.parseId(req.params.id);
   const changes = v.validate(req.body, { ...postRules, status: v.oneOf(['Open', 'Closed']) }, { partial: true });
-  if (!Object.keys(changes).length) throw new v.HttpError(400, 'No editable fields provided');
+  if (!Object.keys(changes).length) throw new v.HttpError(400, 'Nothing to save yet. Change a field and try again.');
 
   const post = await db.transaction(async (tx) => {
     const current = await tx.get('SELECT * FROM admission_posts WHERE id = ? AND college_id = ?', [id, req.user.id]);
@@ -170,7 +172,7 @@ router.patch('/applications/:id/status', requireRole('college'), async (req, res
     );
     if (!row) throw new v.HttpError(404, 'Application not found');
     if (!TRANSITIONS[row.status]?.includes(status)) {
-      throw new v.HttpError(409, `Cannot change status from ${row.status} to ${status}`);
+      throw new v.HttpError(409, `This application is already ${row.status} and can't be moved to ${status}.`);
     }
     if (status === 'Admitted' && await countAdmitted(tx, row.post_id) >= row.seats) {
       throw new v.HttpError(409, 'All seats are filled');

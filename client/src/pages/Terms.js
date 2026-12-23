@@ -21,7 +21,7 @@ export default function Terms() {
         <h2 id="t-eligibility">Eligibility and accounts</h2>
         <ul>
           <li>You must be 18 or older, or use CampusCash with the consent and supervision of a parent or guardian.</li>
-          <li>Accounts are for students, colleges, brands or campus agents. Choose the type that matches who you are.</li>
+          <li>Accounts are for students, colleges, brands or campus partners. Choose the type that matches who you are.</li>
           <li>Give accurate information and keep your password and sign-in links private. You are responsible for activity on your account.</li>
           <li>You must verify your email before you can sign in.</li>
           <li>The Verified badge means CampusCash has reviewed the organisation’s details. It is not a guarantee of quality, results or compliance. Confirm details with the college or brand yourself.</li>

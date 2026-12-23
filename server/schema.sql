@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
   is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
   created_at    TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
   referred_by_agent_id INTEGER REFERENCES users(id),
-  email_verified BOOLEAN NOT NULL DEFAULT FALSE
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  deleted_at    TIMESTAMPTZ -- set when the owner deletes the account; it can be restored until the undo token expires
 );
 
 CREATE TABLE IF NOT EXISTS student_profiles (
@@ -152,7 +153,7 @@ CREATE TABLE IF NOT EXISTS auth_tokens (
   id         SERIAL PRIMARY KEY,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE, -- SHA-256 of the emailed token; the token itself is never stored
-  purpose    TEXT NOT NULL CHECK (purpose IN ('verify_email', 'magic_login')),
+  purpose    TEXT NOT NULL CHECK (purpose IN ('verify_email', 'magic_login', 'reset_password')),
   expires_at TIMESTAMPTZ NOT NULL,
   used_at    TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -178,3 +179,11 @@ END $$;
 -- Only accounts registered from now on (column default FALSE) must verify.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE users ALTER COLUMN email_verified SET DEFAULT FALSE;
+
+-- Databases created before password reset still carry the two-purpose CHECK. Dropping it by its default name
+-- and adding it back is safe to repeat.
+ALTER TABLE auth_tokens DROP CONSTRAINT IF EXISTS auth_tokens_purpose_check;
+ALTER TABLE auth_tokens ADD CONSTRAINT auth_tokens_purpose_check
+  CHECK (purpose IN ('verify_email', 'magic_login', 'reset_password'));
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;

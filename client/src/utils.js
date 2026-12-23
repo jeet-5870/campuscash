@@ -90,3 +90,27 @@ export const futureDate = (value) => {
   if (blank(value)) return 'Required';
   return value >= today() ? undefined : 'Choose today or a later date';
 };
+
+// Spreadsheet apps run cells starting with = + - @ as formulas, so user-supplied text is prefixed to stay text.
+const csvCell = (value) => {
+  let cell = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(cell)) cell = `'${cell}`;
+  return /[",\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+};
+
+// Display names for the internal role values; `agent` is shown to people as Partner.
+export const ROLE_LABELS = { student: 'Student', college: 'College', brand: 'Brand', agent: 'Partner', admin: 'Admin' };
+
+export const toCsv = (headers, rows) => [headers, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+
+export function downloadCsv(filename, headers, rows) {
+  // The BOM makes Excel read UTF-8 (₹, Hindi names) correctly.
+  const url = URL.createObjectURL(new Blob([`\uFEFF${toCsv(headers, rows)}`], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

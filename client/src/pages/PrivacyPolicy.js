@@ -14,7 +14,7 @@ export default function PrivacyPolicy() {
       <h1>Privacy Policy</h1>
       <p className="muted">Last updated: 21 December 2026</p>
       <p>
-        CampusCash connects students, colleges, brands and campus agents in Uttar Pradesh and across India.
+        CampusCash connects students, colleges, brands and campus partners in Uttar Pradesh and across India.
         This page explains what we collect, why, and the choices you have. We handle personal data with the
         Digital Personal Data Protection Act, 2023 (DPDP Act) in mind.
       </p>
